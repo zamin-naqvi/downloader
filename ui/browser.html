@@ -5,104 +5,166 @@
 <title>Browser</title>
 <link rel="stylesheet" href="styles.css">
 <style>
-  html, body { background: var(--bg); overflow: hidden; height: 100%; }
+  html, body { background: var(--bg); overflow: hidden; height: auto; }
   body { display: flex; flex-direction: column; }
-  .tabs { height: 40px; display: flex; align-items: flex-end; gap: 2px; padding: 0 8px; flex: none; overflow: hidden; }
+  #chrome { display: flex; flex-direction: column; }
+  /* tabs */
+  .tabs { height: 42px; display: flex; align-items: flex-end; gap: 0; padding: 0 8px; flex: none; overflow: hidden; }
   .tab {
-    position: relative; height: 34px; min-width: 60px; max-width: 230px; flex: 1 1 230px; display: flex; align-items: center; gap: 8px;
-    padding: 0 6px 0 12px; border-radius: 10px 10px 0 0; color: var(--text-2); font-size: 12.5px; font-weight: 520; transition: background .15s;
+    position: relative; height: 34px; min-width: 44px; max-width: 240px; flex: 1 1 240px; display: flex; align-items: center; gap: 8px;
+    padding: 0 6px 0 12px; border-radius: 10px 10px 0 0; color: var(--text-2); font-size: 12.5px; font-weight: 520;
+    transition: background .15s, flex-basis .2s; cursor: default;
   }
-  .tab:hover { background: var(--hover); }
-  .tab.active { background: var(--surface); color: var(--text); box-shadow: 0 -0.5px 0 var(--line-2), 0.5px 0 0 var(--line-2), -0.5px 0 0 var(--line-2); }
-  .tab.active::before, .tab.active::after { content: ""; position: absolute; bottom: 0; width: 10px; height: 10px; background: transparent; }
+  .tab:hover:not(.active) { background: var(--hover); }
+  .tab.active { background: var(--surface); color: var(--text); z-index: 2; }
+  .tab.active::before, .tab.active::after { content: ""; position: absolute; bottom: 0; width: 10px; height: 10px; pointer-events: none; }
   .tab.active::before { left: -10px; border-bottom-right-radius: 10px; box-shadow: 4px 4px 0 4px var(--surface); }
   .tab.active::after { right: -10px; border-bottom-left-radius: 10px; box-shadow: -4px 4px 0 4px var(--surface); }
-  .tab + .tab:not(.active):not(:hover)::before { content: ""; position: absolute; left: -1px; top: 10px; bottom: 10px; width: 1px; background: var(--line-2); }
-  .tab .fav { width: 16px; height: 16px; flex: none; border-radius: 3px; display: grid; place-items: center; }
-  .tab .fav img { width: 16px; height: 16px; }
+  .tab:not(.active):not(:hover) + .tab:not(.active):not(:hover)::before { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 1px; background: var(--line-2); }
+  .tab.dragging { opacity: .6; }
+  .tab .fav { width: 16px; height: 16px; flex: none; display: grid; place-items: center; }
+  .tab .fav img { width: 16px; height: 16px; border-radius: 3px; }
   .tab .fav .ico { width: 14px; height: 14px; color: var(--muted); }
-  .tab .ttl { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tab .ttl { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; mask-image: linear-gradient(90deg, #000 80%, transparent); }
   .tab .x { width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center; color: var(--muted); flex: none; }
   .tab .x:hover { background: var(--press); color: var(--text); }
   .tab .x .ico { width: 13px; height: 13px; }
-  .newtab { width: 30px; height: 30px; margin: 0 0 2px 4px; border-radius: 8px; display: grid; place-items: center; color: var(--text-2); flex: none; }
+  .tab.narrow .ttl, .tab.narrow:not(.active) .x { display: none; }
+  .newtab { width: 30px; height: 30px; margin: 0 0 3px 6px; border-radius: 8px; display: grid; place-items: center; color: var(--text-2); flex: none; }
   .newtab:hover { background: var(--hover); }
   .newtab .ico { width: 17px; height: 17px; }
-  .bar { height: 48px; display: flex; align-items: center; gap: 4px; padding: 0 10px; background: var(--surface); border-bottom: 1px solid var(--line-2); flex: none; }
-  .nb { width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; color: var(--text-2); flex: none; }
+  .tabs .grow { flex: 1; }
+  .badge-login { margin: 0 0 7px 8px; padding: 3px 9px; border-radius: 99px; background: color-mix(in srgb, #007aff 15%, transparent); color: #007aff; font-size: 11.5px; font-weight: 700; white-space: nowrap; }
+  /* toolbar */
+  .tbar { height: 46px; display: flex; align-items: center; gap: 2px; padding: 0 8px; background: var(--surface); flex: none; position: relative; }
+  .nb { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; color: var(--text-2); flex: none; }
   .nb:hover:not(:disabled) { background: var(--hover); }
-  .nb:disabled { opacity: .35; }
+  .nb.on { color: var(--accent); }
+  .nb:disabled { opacity: .3; }
   .nb .ico { width: 18px; height: 18px; }
-  .omni { flex: 1; height: 34px; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 12px; border-radius: 99px; background: var(--surface-3); margin: 0 6px; transition: box-shadow .15s, background .15s; min-width: 0; }
+  .omni { flex: 1; height: 36px; display: flex; align-items: center; gap: 6px; padding: 0 6px 0 6px; border-radius: 99px; background: var(--surface-3); margin: 0 6px; transition: box-shadow .15s, background .15s; min-width: 0; }
   .omni:focus-within { background: var(--surface); box-shadow: 0 0 0 2px var(--accent); }
-  .omni .lock { color: var(--green); display: grid; }
-  .omni .lock.insecure { color: var(--accent); }
-  .omni .lock .ico { width: 14px; height: 14px; }
-  .omni input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font-size: 13.5px; user-select: text; }
-  .shield { display: flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px 0 8px; border-radius: 99px; background: color-mix(in srgb, var(--green) 15%, transparent); color: var(--green); font-size: 12px; font-weight: 700; flex: none; }
-  .shield .ico { width: 14px; height: 14px; }
+  .site-btn { height: 26px; padding: 0 8px; border-radius: 99px; display: flex; align-items: center; gap: 5px; color: var(--green); font-size: 12px; font-weight: 650; flex: none; }
+  .site-btn:hover { background: var(--hover); }
+  .site-btn.insecure { color: var(--accent); }
+  .site-btn .ico { width: 14px; height: 14px; }
+  .omni input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font-size: 14px; user-select: text; }
+  .omni .star { width: 28px; height: 28px; }
+  .omni .star.on { color: #f5b301; }
+  .omni .star.on .ico { fill: currentColor; }
+  .shield { display: flex; align-items: center; gap: 5px; height: 28px; padding: 0 10px 0 8px; border-radius: 99px; background: color-mix(in srgb, var(--green) 15%, transparent); color: var(--green); font-size: 12px; font-weight: 700; flex: none; }
+  .shield:hover { filter: brightness(1.08); }
+  .shield .ico { width: 15px; height: 15px; }
   .shield.off { background: var(--surface-2); color: var(--muted); }
-  .dlb { display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 14px 0 11px; border-radius: 10px; background: var(--accent); color: #fff; font-weight: 650; font-size: 13px; flex: none; box-shadow: 0 2px 8px rgba(255,90,95,.3); }
+  .shield.tor { background: color-mix(in srgb, #7d4698 18%, transparent); color: #a066c2; }
+  .dlb { display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 14px 0 11px; border-radius: 99px; background: var(--accent); color: #fff; font-weight: 650; font-size: 13px; flex: none; margin-left: 4px; }
   .dlb:hover { background: var(--accent-hover); }
   .dlb .ico { width: 16px; height: 16px; }
   .dlb .cnt { min-width: 18px; height: 18px; border-radius: 99px; background: rgba(255,255,255,.28); font-size: 11px; display: grid; place-items: center; padding: 0 5px; }
   .progress { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--accent); width: 0; transition: width .4s ease, opacity .3s; }
-  .pop { position: fixed; top: 86px; right: 10px; width: 320px; padding: 6px; border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-lg), 0 0 0 .5px var(--line-2); z-index: 10; }
+  /* bookmarks bar */
+  .bmbar { height: 32px; display: flex; align-items: center; gap: 2px; padding: 0 10px; background: var(--surface); border-bottom: 1px solid var(--line-2); overflow: hidden; flex: none; }
+  .bm { height: 26px; max-width: 180px; padding: 0 9px 0 7px; border-radius: 99px; display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-2); flex: none; }
+  .bm:hover { background: var(--hover); }
+  .bm img, .bm .ico { width: 14px; height: 14px; flex: none; border-radius: 3px; }
+  .bm span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bmbar .hint { font-size: 12px; color: var(--muted); }
+  .nobm .tbar { border-bottom: 1px solid var(--line-2); }
+  /* popovers */
+  .pop { position: fixed; z-index: 10; width: 330px; padding: 6px; border-radius: 14px; background: var(--surface); box-shadow: var(--shadow-lg), 0 0 0 .5px var(--line-2); animation: menuIn .14s; }
+  .pop h5 { font-size: 13px; font-weight: 700; padding: 8px 10px 2px; }
+  .pop .sub { font-size: 12px; color: var(--muted); padding: 0 10px 8px; }
+  .pop .count { display: flex; gap: 8px; padding: 4px 10px 10px; }
+  .pop .count div { flex: 1; padding: 10px; border-radius: 10px; background: var(--surface-2); }
+  .pop .count b { display: block; font-size: 20px; font-weight: 760; }
+  .pop .count span { font-size: 11.5px; color: var(--muted); }
+  .prow { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 9px; font-size: 13px; }
+  .prow:hover { background: var(--hover); }
+  .prow .ico { width: 16px; height: 16px; color: var(--muted); }
+  .prow .l { flex: 1; }
+  .prow .l small { display: block; font-size: 11.5px; color: var(--muted); margin-top: 1px; }
+  .prow .switch { transform: scale(.85); transform-origin: right center; }
+  .prow select { height: 26px; border-radius: 7px; border: 0; background: var(--surface-2); box-shadow: 0 0 0 .5px var(--line-2); font-size: 12px; padding: 0 6px; }
+  .zoomrow { display: flex; align-items: center; gap: 6px; }
+  .zoomrow button { width: 28px; height: 26px; border-radius: 7px; background: var(--surface-2); box-shadow: 0 0 0 .5px var(--line-2); font-weight: 700; }
+  #backdrop { position: fixed; left: 0; width: 100vw; z-index: 1; pointer-events: auto; }
+  .pop { z-index: 10; }
+  .zoomrow span { min-width: 42px; text-align: center; font-size: 12px; font-weight: 650; font-variant-numeric: tabular-nums; }
 </style>
 </head>
 <body>
+<div id="chrome">
   <div class="tabs" id="tabs"></div>
-  <div class="bar" style="position:relative">
+  <div class="tbar">
     <button class="nb" id="back" title="Back (Alt+←)"><i data-icon="arrow-left"></i></button>
     <button class="nb" id="fwd" title="Forward (Alt+→)"><i data-icon="arrow-right"></i></button>
     <button class="nb" id="reload" title="Reload (F5)"><i data-icon="rotate-cw"></i></button>
     <button class="nb" id="home" title="Home"><i data-icon="house"></i></button>
     <form class="omni" id="omni" autocomplete="off">
-      <span class="lock" id="lock" title="Secure connection"><i data-icon="lock"></i></span>
+      <button type="button" class="site-btn" id="site" title="Site info"><i data-icon="lock"></i></button>
       <input id="addr" spellcheck="false" placeholder="Search privately or type a web address">
-      <span class="shield" id="shield" title="Trackers and ads blocked on this page"><i data-icon="shield-check"></i><span id="blocked">0</span></span>
+      <button type="button" class="nb star" id="star" title="Bookmark this page (Ctrl+D)"><i data-icon="star"></i></button>
+      <button type="button" class="shield" id="shield" title="Privacy protection"><i data-icon="shield-check"></i><span id="blocked">0</span></button>
     </form>
     <button class="dlb" id="grab" title="Download the video on this page"><i data-icon="download"></i><span>Download</span><span class="cnt" id="mcount" hidden>0</span></button>
-    <button class="nb" id="menu" title="Menu"><i data-icon="ellipsis-vertical"></i></button>
+    <button class="nb" id="menu" title="Settings and more"><i data-icon="ellipsis-vertical"></i></button>
     <div class="progress" id="prog"></div>
   </div>
-  <div class="menu-pop" id="pop" hidden style="top:88px"></div>
+  <div class="bmbar" id="bmbar"></div>
+</div>
+<img id="backdrop" alt="" hidden>
+<div class="pop" id="pop" hidden></div>
 
 <script src="icons.js"></script>
 <script>
-const $ = (s) => document.querySelector(s);
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const icon = (n) => `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[n] || ICONS.globe}</svg>`;
-document.querySelectorAll("i[data-icon]").forEach((el) => el.innerHTML = icon(el.dataset.icon));
+$$("i[data-icon]").forEach((el) => el.innerHTML = icon(el.dataset.icon));
 const send = (t, extra = {}) => window.chrome.webview.postMessage(JSON.stringify({ t, ...extra }));
 function setTheme(t) { document.documentElement.dataset.theme = t; }
 setTheme(new URLSearchParams(location.search).get("theme") || "light");
-let S = { tabs: [], media: [] };
+let S = { tabs: [], media: [], bookmarks: [], shield: {} };
+
+// the native toolbar area is sized to exactly fit this page (it used to be cut off on scaled displays)
+const reportHeight = () => send("height", { px: Math.ceil($("#chrome").getBoundingClientRect().height * devicePixelRatio) });
+new ResizeObserver(reportHeight).observe($("#chrome"));
+addEventListener("resize", reportHeight);
 
 window.chrome.webview.addEventListener("message", (e) => {
-  S = e.data;
-  render();
+  if (e.data.t === "backdrop") { const b = $("#backdrop"); b.src = e.data.src; b.style.top = $("#chrome").getBoundingClientRect().height + "px"; b.hidden = $("#pop").hidden; return; }
+  S = e.data; render();
 });
+// popovers need room: the native toolbar grows over the page while one is open
+new MutationObserver(() => {
+  const open = !$("#pop").hidden;
+  if (!open) $("#backdrop").hidden = true;
+  send("overlay", { on: open });
+}).observe($("#pop"), { attributes: true, attributeFilter: ["hidden"] });
+$("#backdrop").addEventListener("mousedown", () => { $("#pop").hidden = true; });
+const favImg = (u) => u ? `<img src="${esc(u)}" alt="" onerror="this.outerHTML=icon('globe')">` : icon("globe");
 
 function render() {
-  $("#tabs").innerHTML = S.tabs.map((t) => `<div class="tab ${t.id === S.active ? "active" : ""}" data-id="${t.id}" title="${esc(t.title)}">
-      <span class="fav">${t.loading ? `<svg class="ico spin" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2.4" stroke-linecap="round">${ICONS["loader-circle"]}</svg>`
-        : t.favicon ? `<img src="${esc(t.favicon)}" onerror="this.replaceWith(document.createRange().createContextualFragment(icon('globe')))">` : icon("globe")}</span>
+  const narrow = S.tabs.length > 9;
+  $("#tabs").innerHTML = S.tabs.map((t) => `<div class="tab ${t.id === S.active ? "active" : ""} ${narrow ? "narrow" : ""}" data-id="${t.id}" draggable="true" title="${esc(t.title)}">
+      <span class="fav">${t.loading ? `<svg class="ico spin" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2.4" stroke-linecap="round">${ICONS["loader-circle"]}</svg>` : favImg(t.favicon)}</span>
       <span class="ttl">${esc(t.title || "New tab")}</span><button class="x" data-close="${t.id}" title="Close tab (Ctrl+W)">${icon("x")}</button></div>`).join("")
-    + `<button class="newtab" id="newtab" title="New tab (Ctrl+T)">${icon("plus")}</button>`;
+    + `<button class="newtab" id="newtab" title="New tab (Ctrl+T)">${icon("plus")}</button><span class="grow"></span>${S.login ? `<span class="badge-login">Sign-in window · logins are kept</span>` : ""}`;
   if (document.activeElement !== $("#addr")) $("#addr").value = S.url || "";
   $("#back").disabled = !S.canBack;
   $("#fwd").disabled = !S.canFwd;
   $("#reload").innerHTML = icon(S.loading ? "x" : "rotate-cw");
-  $("#reload").title = S.loading ? "Stop" : "Reload (F5)";
-  const lock = $("#lock");
-  lock.hidden = !S.url;
-  lock.classList.toggle("insecure", !S.secure);
-  lock.innerHTML = icon(S.secure ? "lock" : "lock-open");
-  lock.title = S.secure ? "Secure connection (HTTPS)" : "Not secure";
-  $("#blocked").textContent = S.blocked;
-  $("#shield").classList.toggle("off", !S.shield || !S.shield.trackers);
-  $("#shield").title = `${S.blocked} trackers, ads and pop-ups blocked on this page`;
+  const site = $("#site");
+  site.hidden = !S.url;
+  site.classList.toggle("insecure", !S.secure);
+  site.innerHTML = icon(S.secure ? "lock" : "lock-open");
+  $("#star").hidden = !S.url;
+  $("#star").classList.toggle("on", !!S.bookmarked);
+  $("#blocked").textContent = S.shield.tor ? "Tor" : S.blocked;
+  const sh = $("#shield");
+  sh.classList.toggle("off", !S.shield.trackers && !S.shield.tor);
+  sh.classList.toggle("tor", !!S.shield.tor);
+  sh.innerHTML = icon(S.shield.tor ? "globe-lock" : "shield-check") + `<span>${S.shield.tor ? "Tor" : S.blocked}</span>`;
   const n = (S.media || []).length;
   $("#mcount").hidden = !n;
   $("#mcount").textContent = n;
@@ -110,9 +172,17 @@ function render() {
   const p = $("#prog");
   p.style.opacity = S.loading ? 1 : 0;
   p.style.width = S.loading ? "70%" : "100%";
-  if (!S.loading) setTimeout(() => { if (!S.loading) p.style.width = 0; }, 400);
+  // bookmarks bar
+  const bar = $("#bmbar");
+  bar.hidden = !S.bar;
+  document.body.classList.toggle("nobm", !S.bar);
+  bar.innerHTML = (S.bookmarks || []).length ? S.bookmarks.map((b, i) => `<button class="bm" data-i="${i}" title="${esc(b.url)}">${favImg(b.favicon)}<span>${esc(b.title)}</span></button>`).join("")
+    : `<span class="hint">Press ☆ in the address bar to bookmark a page</span>`;
+  if (!$("#pop").hidden && $("#pop")._kind === "shield") shieldPop(true);
+  reportHeight();
 }
 
+/* tabs: click, middle-click, drag to reorder */
 $("#tabs").addEventListener("click", (e) => {
   const x = e.target.closest("[data-close]");
   if (x) { send("close", { id: x.dataset.close }); return; }
@@ -121,22 +191,82 @@ $("#tabs").addEventListener("click", (e) => {
   if (t) send("select", { id: t.dataset.id });
 });
 $("#tabs").addEventListener("auxclick", (e) => { const t = e.target.closest(".tab"); if (t && e.button === 1) send("close", { id: t.dataset.id }); });
+$("#tabs").addEventListener("dblclick", (e) => { if (!e.target.closest(".tab")) send("newtab"); });
+let dragId = null;
+$("#tabs").addEventListener("dragstart", (e) => { const t = e.target.closest(".tab"); if (!t) return; dragId = t.dataset.id; t.classList.add("dragging"); });
+$("#tabs").addEventListener("dragover", (e) => { if (dragId) e.preventDefault(); });
+$("#tabs").addEventListener("drop", (e) => {
+  e.preventDefault();
+  const tabs = $$(".tab"), over = e.target.closest(".tab");
+  const to = over ? tabs.indexOf(over) : tabs.length - 1;
+  if (dragId) send("move", { id: dragId, to });
+  dragId = null;
+});
+$("#tabs").addEventListener("dragend", () => { dragId = null; $$(".tab").forEach((t) => t.classList.remove("dragging")); });
+$("#tabs").addEventListener("contextmenu", (e) => {
+  const t = e.target.closest(".tab");
+  if (!t) return;
+  e.preventDefault();
+  send("select", { id: t.dataset.id });
+  popup([{ label: "New tab", icon: "plus", kbd: "Ctrl+T", run: () => send("newtab") },
+    { label: "Duplicate tab", icon: "copy", run: () => send("duplicate") },
+    { label: "Close tab", icon: "x", kbd: "Ctrl+W", run: () => send("close", { id: t.dataset.id }) }], e.clientX, e.clientY);
+});
+
+$("#bmbar").addEventListener("click", (e) => { const b = e.target.closest(".bm"); if (b) send("open", { url: S.bookmarks[+b.dataset.i].url }); });
+$("#bmbar").addEventListener("auxclick", (e) => { const b = e.target.closest(".bm"); if (b && e.button === 1) send("open", { url: S.bookmarks[+b.dataset.i].url, newtab: true }); });
 $("#back").onclick = () => send("back");
 $("#fwd").onclick = () => send("fwd");
 $("#reload").onclick = () => send(S.loading ? "stop" : "reload");
 $("#home").onclick = () => send("home");
+$("#star").onclick = () => send("bookmark");
 $("#omni").onsubmit = (e) => { e.preventDefault(); send("nav", { url: $("#addr").value }); $("#addr").blur(); };
 $("#addr").addEventListener("focus", () => setTimeout(() => $("#addr").select(), 0));
 
-function popup(items) {
-  const pop = $("#pop");
-  if (!pop.hidden) { pop.hidden = true; return; }
-  pop.innerHTML = items.map((it, i) => it === "-" ? `<div class="msep"></div>` : it.head ? `<div style="padding:8px 10px 4px;font-size:11px;font-weight:600;color:var(--muted)">${esc(it.head)}</div>`
-    : `<button class="mi" data-i="${i}">${icon(it.icon)}<span class="lbl">${esc(it.label)}</span><span class="kbd">${esc(it.kbd || "")}</span></button>`).join("");
-  pop.style.right = "10px"; pop.style.left = "auto";
+/* popovers */
+function place(pop, x, y) {
   pop.hidden = false;
+  const w = pop.offsetWidth;
+  pop.style.left = Math.max(8, Math.min(x, innerWidth - w - 8)) + "px";
+  pop.style.top = y + "px";
+}
+function popup(items, x, y) {
+  const pop = $("#pop");
+  pop._kind = "menu";
+  pop.innerHTML = items.map((it, i) => it === "-" ? `<div class="msep"></div>` : it.head ? `<h5>${esc(it.head)}</h5>`
+    : it.html ? `<div class="prow">${it.html}</div>`
+    : `<button class="mi" data-i="${i}">${icon(it.icon)}<span class="lbl">${esc(it.label)}</span><span class="kbd">${esc(it.kbd || "")}</span></button>`).join("");
+  place(pop, x ?? innerWidth - 340, y ?? $(".tbar").getBoundingClientRect().bottom + 4);
   pop.onclick = (e) => { const b = e.target.closest(".mi"); if (b) { pop.hidden = true; items[+b.dataset.i].run(); } };
 }
+const toggleRow = (key, label, sub, ico, on) => `<div class="prow">${icon(ico)}<div class="l">${label}<small>${sub}</small></div>
+  <label class="switch"><input type="checkbox" data-k="${key}" ${on ? "checked" : ""}><i></i></label></div>`;
+function shieldPop(refresh) {
+  const pop = $("#pop"), sh = S.shield || {};
+  if (!refresh && !pop.hidden && pop._kind === "shield") { pop.hidden = true; return; }
+  pop._kind = "shield";
+  const host = (S.url.match(/^https?:\/\/([^/]+)/) || [])[1] || "this page";
+  pop.innerHTML = `<h5>Protection on ${esc(host)}</h5><div class="sub">${sh.tor ? "Your IP is hidden by Tor." : "Your real IP is visible to sites. Turn on Tor to hide it."}</div>
+    <div class="count"><div><b>${S.blocked}</b><span>trackers, ads &amp; pop-ups blocked</span></div><div><b>${sh.tor ? "Hidden" : "Visible"}</b><span>your IP address</span></div></div>
+    ${toggleRow("browser_trackers", "Block trackers and ads", "65k-domain blocklist + strict mode", "shield-check", sh.trackers)}
+    ${toggleRow("browser_fingerprint", "Fingerprint protection", "Canvas, WebGL, audio noise", "fingerprint", sh.fingerprint)}
+    ${toggleRow("browser_https_only", "HTTPS only", "Upgrade every connection", "lock", sh.https)}
+    ${toggleRow("browser_gpc", "Do-not-sell signal", "Global Privacy Control + DNT", "hand", sh.gpc)}
+    ${toggleRow("tor", "Hide my IP with Tor", S.torState === "connecting" ? "Connecting…" : "Free · applies to new windows", "globe-lock", S.torState === "on" || S.torState === "connecting")}`;
+  place(pop, $("#shield").getBoundingClientRect().right - 330, $(".tbar").getBoundingClientRect().bottom + 4);
+  bindToggles(pop);
+}
+function bindToggles(pop) {
+  $$("input[data-k]", pop).forEach((i) => i.onchange = () => {
+    if (i.dataset.k === "tor") send("tor", { v: i.checked });
+    else send("setopt", { k: i.dataset.k, v: i.checked });
+  });
+  $$("select[data-k]", pop).forEach((s) => s.onchange = () => send("setopt", { k: s.dataset.k, v: s.value }));
+}
+$("#shield").onclick = () => shieldPop(false);
+$("#site").onclick = () => popup([{ head: S.secure ? "Connection is secure" : "Connection is not secure" },
+  { html: `${icon(S.secure ? "lock" : "lock-open")}<div class="l">${S.secure ? "Your data is encrypted with HTTPS." : "Anyone on your network can see this page."}<small>${esc(S.url)}</small></div>` },
+  "-", { label: "Copy link", icon: "copy", run: () => navigator.clipboard.writeText(S.url) }], $("#site").getBoundingClientRect().left, $(".tbar").getBoundingClientRect().bottom + 4);
 $("#grab").onclick = () => {
   const media = S.media || [];
   if (!media.length) { send("grab"); flash(); return; }
@@ -145,27 +275,39 @@ $("#grab").onclick = () => {
 };
 function flash() { const b = $("#grab span"); b.textContent = "Sent ✓"; setTimeout(() => b.textContent = "Download", 1600); }
 $("#menu").onclick = () => {
-  const sh = S.shield || {};
+  const pop = $("#pop");
+  if (!pop.hidden && pop._kind === "settings") { pop.hidden = true; return; }
   popup([{ label: "New tab", icon: "plus", kbd: "Ctrl+T", run: () => send("newtab") },
-    { label: "Zoom in", icon: "zoom-in", kbd: "Ctrl++", run: () => send("zoom", { v: "in" }) },
-    { label: "Zoom out", icon: "zoom-out", kbd: "Ctrl+-", run: () => send("zoom", { v: "out" }) },
-    { label: "Actual size", icon: "square", kbd: "Ctrl+0", run: () => send("zoom", { v: "reset" }) }, "-",
-    { head: `Protection: ${[sh.trackers && "trackers", sh.fingerprint && "fingerprint", sh.https && "HTTPS-only", sh.private && "private", sh.proxy && "proxy"].filter(Boolean).join(" · ") || "off"}` },
+    { label: "Duplicate tab", icon: "copy", run: () => send("duplicate") },
+    { html: `${icon("zoom-in")}<div class="l">Zoom</div><div class="zoomrow"><button data-z="out">−</button><span>${S.zoom || 100}%</span><button data-z="in">+</button></div>` },
+    "-", { head: "Settings" },
+    { html: `${icon("search")}<div class="l">Search engine</div><select data-k="browser_search">${[["duckduckgo", "DuckDuckGo"], ["brave", "Brave"], ["startpage", "Startpage"], ["google", "Google"]].map(([v, n]) => `<option value="${v}" ${S.search === v ? "selected" : ""}>${n}</option>`).join("")}</select>` },
+    { html: `${icon("bookmark")}<div class="l">Bookmarks bar</div><label class="switch"><input type="checkbox" data-k="browser_bookmarks_bar" ${S.bar ? "checked" : ""}><i></i></label>` },
+    { html: `${icon("eye-off")}<div class="l">Forget everything on close<small>Applies to new windows</small></div><label class="switch"><input type="checkbox" data-k="browser_clear_on_close" ${S.shield.private ? "checked" : ""}><i></i></label>` },
+    { html: `${icon("ban")}<div class="l">Block adult sites</div><label class="switch"><input type="checkbox" data-k="block_adult" ${S.adult ? "checked" : ""}><i></i></label>` },
+    "-",
+    { label: "Sign in to sites for downloads", icon: "log-in", run: () => send("signin") },
     { label: "Clear browsing data now", icon: "trash-2", run: () => send("clear") },
-    { label: "Developer tools", icon: "code", kbd: "F12", run: () => send("devtools") }, "-",
+    { label: "Developer tools", icon: "code", kbd: "F12", run: () => send("devtools") },
     { label: "Back to Downloader", icon: "app-window", run: () => send("app") }]);
+  pop._kind = "settings";
+  bindToggles(pop);
+  $$("[data-z]", pop).forEach((b) => b.onclick = (e) => { e.stopPropagation(); send("zoom", { v: b.dataset.z }); setTimeout(() => $(".zoomrow span", pop) && ($(".zoomrow span", pop).textContent = (S.zoom || 100) + "%"), 150); });
 };
-document.addEventListener("mousedown", (e) => { if (!e.target.closest("#pop") && !e.target.closest("#menu") && !e.target.closest("#grab")) $("#pop").hidden = true; });
+document.addEventListener("mousedown", (e) => { if (!e.target.closest("#pop, #menu, #grab, #shield, #site, .tab")) $("#pop").hidden = true; });
 document.addEventListener("keydown", (e) => {
-  const c = e.ctrlKey;
-  if (c && e.key.toLowerCase() === "t") { e.preventDefault(); send("newtab"); }
-  else if (c && e.key.toLowerCase() === "w") { e.preventDefault(); send("close", { id: S.active }); }
-  else if (c && e.key.toLowerCase() === "l") { e.preventDefault(); $("#addr").focus(); }
+  const c = e.ctrlKey, k = e.key.toLowerCase();
+  if (c && k === "t") { e.preventDefault(); send("newtab"); }
+  else if (c && k === "w") { e.preventDefault(); send("close", { id: S.active }); }
+  else if (c && k === "l") { e.preventDefault(); $("#addr").focus(); }
+  else if (c && k === "d") { e.preventDefault(); send("bookmark"); }
+  else if (c && k === "tab") { e.preventDefault(); send("cycle", { d: e.shiftKey ? -1 : 1 }); }
   else if (e.key === "F5") { e.preventDefault(); send("reload"); }
+  else if (e.key === "Escape") $("#pop").hidden = true;
   else if (e.altKey && e.key === "ArrowLeft") send("back");
   else if (e.altKey && e.key === "ArrowRight") send("fwd");
 });
-document.addEventListener("contextmenu", (e) => e.preventDefault());
+document.addEventListener("contextmenu", (e) => { if (!e.target.closest(".tab")) e.preventDefault(); });
 send("hello");
 </script>
 </body>

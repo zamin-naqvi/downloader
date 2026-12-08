@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import urllib.error
 import urllib.request
 import zipfile
 
@@ -31,14 +32,46 @@ def check():
     try:
         with urllib.request.urlopen(urllib.request.Request(API, headers=UA), timeout=15) as r:
             rel = json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        if e.code == 404:   # repo has no published release yet: nothing newer than this build
+            info = {"ok": True, "current": __version__, "latest": __version__, "available": False, "can_install": False}
+            state["info"] = info
+            return info
+        if e.code in (403, 429):  # API rate limit: read the tag from the public releases page instead
+            return _check_page()
+        return {"ok": False, "error": f"GitHub answered {e.code}", "current": __version__}
     except Exception as e:  # noqa: BLE001
-        return {"ok": False, "error": str(e)[:200], "current": __version__}
+        return {"ok": False, "error": "No internet connection" if "urlopen" in str(e) else str(e)[:200], "current": __version__}
     tag = (rel.get("tag_name") or "").lstrip("v")
     asset = next((a for a in rel.get("assets") or [] if a.get("name") == ASSET), None)
     info = {"ok": True, "current": __version__, "latest": tag, "available": _ver(tag) > _ver(__version__),
             "notes": (rel.get("body") or "")[:4000], "url": rel.get("html_url"), "date": rel.get("published_at"),
             "asset": asset and asset["browser_download_url"], "size": asset and asset.get("size"),
             "can_install": bool(asset) and FROZEN}
+    state["info"] = info
+    return info
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None
+
+
+def _check_page():
+    try:
+        opener = urllib.request.build_opener(_NoRedirect)
+        opener.open(urllib.request.Request(f"https://github.com/{REPO}/releases/latest", headers={"User-Agent": UA["User-Agent"]}), timeout=15)
+        return {"ok": False, "error": "No release found", "current": __version__}
+    except urllib.error.HTTPError as e:
+        loc = e.headers.get("Location") or ""
+        if e.code not in (301, 302) or "/tag/" not in loc:
+            return {"ok": True, "current": __version__, "latest": __version__, "available": False, "can_install": False}
+        tag = loc.rsplit("/tag/", 1)[1].lstrip("v")
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "error": str(e)[:200], "current": __version__}
+    info = {"ok": True, "current": __version__, "latest": tag, "available": _ver(tag) > _ver(__version__), "notes": "",
+            "url": f"https://github.com/{REPO}/releases/tag/v{tag}", "asset": f"https://github.com/{REPO}/releases/download/v{tag}/{ASSET}",
+            "size": 0, "can_install": FROZEN}
     state["info"] = info
     return info
 

@@ -25,7 +25,7 @@ clr.AddReference(interop_dll_path("Microsoft.Web.WebView2.Core.dll"))
 clr.AddReference(interop_dll_path("Microsoft.Web.WebView2.WinForms.dll"))
 
 import System.Windows.Forms as WinForms  # noqa: E402
-from System.Drawing import Color, Icon, Size  # noqa: E402
+from System.Drawing import Color, Icon, Point, Size  # noqa: E402
 from Microsoft.Web.WebView2.Core import (  # noqa: E402
     CoreWebView2PreferredColorScheme,
     CoreWebView2TrackingPreventionLevel,
@@ -239,6 +239,8 @@ class Tab:
     def _on_nav_done(self, sender, e):
         self.loading = False
         self.br.push()
+        if self.br.login:
+            self.br.export_soon()
 
     def _on_source(self, sender, e):
         self.url = self.core.Source
@@ -276,8 +278,10 @@ class Tab:
 class BrowserWindow:
     instances = []
 
-    def __init__(self, api, url=None):
+    def __init__(self, api, url=None, login=False, embedded=False):
         self.api = api
+        self.login = login          # sign-in window: keeps cookies, exports them for downloads
+        self.embedded = embedded    # lives inside the main window (Private Browser page)
         self.s = api._settings
         self.dark = api._is_dark()
         self.seed = secrets.randbelow(2 ** 31 - 1) + 1
@@ -292,17 +296,36 @@ class BrowserWindow:
                 "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
                 "--webrtc-ip-handling-policy=disable_non_proxied_udp",
                 "--disable-background-networking", "--no-pings"]
-        if self.s.get("proxy"):
-            args.append(f"--proxy-server={self.s['proxy']}")
+        tor_url = api._proxy() if (api._proxy() or "").startswith("socks") else None
+        if tor_url or self.s.get("proxy"):
+            p = (tor_url or self.s["proxy"]).replace("socks5h://", "socks5://")
+            args.append(f"--proxy-server={p}")
+            args.append("--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1")   # DNS only through the proxy
+        self.tor = bool(tor_url)
         arg_str = " ".join(args)
-        private = bool(self.s.get("browser_clear_on_close", True))
-        tag = hashlib.sha1((arg_str + str(private)).encode()).hexdigest()[:8]
+        private = bool(self.s.get("browser_clear_on_close", True)) and not login
+        tag = "login" if login else hashlib.sha1((arg_str + str(private)).encode()).hexdigest()[:8]
         self.props = CoreWebView2CreationProperties()
         self.props.UserDataFolder = os.path.join(api.data_dir, "browser", tag)
         self.props.AdditionalBrowserArguments = arg_str
         self.props.set_IsInPrivateModeEnabled(private)
         self.props.ProfileName = "private"
-
+        self.overlay = False
+        self.covered = False
+        self.shown = False
+        self.bar_h = 0
+        if embedded:
+            self.form = api._window.native
+            self.main_wv = self.form.webview
+            self.content = WinForms.Panel()
+            self.content.BackColor = self.bg_color()
+            self.content.Visible = False
+            self.form.Controls.Add(self.content)
+            self.content.BringToFront()
+            self.chrome = None
+            self._first_url = url
+            BrowserWindow.instances.append(self)
+            return
         f = self.form = WinForms.Form()
         f.Text = "Downloader Browser"
         scale = max(1.0, f.DeviceDpi / 96.0) if hasattr(f, "DeviceDpi") else 1.0
@@ -321,17 +344,24 @@ class BrowserWindow:
         self.content.BackColor = self.bg_color()
 
         self.chrome = WebView2()
-        self.chrome.Dock = WinForms.DockStyle.Top
-        self.chrome.Height = int(88 * scale)
+        # the toolbar floats over the page (not docked) so its menus can expand over the page
+        self.bar_h = int(120 * scale)
+        self.overlay = False
+        self.chrome.Location = Point(0, 0)
+        self.chrome.Anchor = WinForms.AnchorStyles.Top | WinForms.AnchorStyles.Left | WinForms.AnchorStyles.Right
+        self.chrome.Height = self.bar_h
+        self.content.Padding = WinForms.Padding(0, self.bar_h, 0, 0)
         self.chrome.DefaultBackgroundColor = self.bg_color()
         ui_props = CoreWebView2CreationProperties()
         ui_props.UserDataFolder = os.path.join(api.data_dir, "browser-ui")
         self.chrome.CreationProperties = ui_props
         self.chrome.CoreWebView2InitializationCompleted += self._chrome_ready
 
-        f.Controls.Add(self.chrome)
         f.Controls.Add(self.content)
-        self.content.BringToFront()
+        f.Controls.Add(self.chrome)
+        self.chrome.BringToFront()
+        self.chrome.Width = f.ClientSize.Width
+        f.Resize += self._on_resize
         f.FormClosed += self._closed
         f.Show()
         bring_to_front(f)
@@ -342,7 +372,63 @@ class BrowserWindow:
 
     # ------------------------------------------------------------ helpers
     def opt(self, k):
+        if self.login and k in ("browser_fingerprint", "browser_trackers"):
+            return False            # sign-in pages break with noise / blocked scripts
         return bool(self.api._settings.get(k, True))
+
+    # ------------------------------------------------------------ cookies -> downloads
+    def export_cookies(self):
+        """Write this profile's cookies as cookies.txt (Netscape) so yt-dlp downloads as the signed-in user."""
+        tab = next((t for t in self.tabs if t.core), None)
+        if not tab:
+            return
+        from System import Action, DateTimeOffset
+        from System.Collections.Generic import List
+        from System.Threading.Tasks import Task, TaskScheduler
+        from Microsoft.Web.WebView2.Core import CoreWebView2Cookie
+
+        def done(task):
+            try:
+                lines = ["# Netscape HTTP Cookie File", "# Exported by Downloader from its sign-in browser", ""]
+                n = 0
+                for c in task.Result:
+                    dom = c.Domain or ""
+                    exp = 0 if c.IsSession else max(0, int(DateTimeOffset(c.Expires).ToUnixTimeSeconds()))
+                    lines.append("\t".join([("#HttpOnly_" if c.IsHttpOnly else "") + dom, "TRUE" if dom.startswith(".") else "FALSE",
+                                            c.Path or "/", "TRUE" if c.IsSecure else "FALSE", str(exp), c.Name, c.Value]))
+                    n += 1
+                path = os.path.join(self.api.data_dir, "cookies.txt")
+                with open(path + ".tmp", "w", encoding="utf-8") as f:
+                    f.write("\n".join(lines) + "\n")
+                os.replace(path + ".tmp", path)
+                self.cookie_count = n
+            except Exception:
+                pass
+        tab.core.CookieManager.GetCookiesAsync("").ContinueWith(
+            Action[Task[List[CoreWebView2Cookie]]](done), TaskScheduler.FromCurrentSynchronizationContext())
+
+    def export_soon(self):
+        t = WinForms.Timer()
+        t.Interval = 1500
+
+        def fire(s, e):
+            t.Stop()
+            t.Dispose()
+            self.export_cookies()
+        t.Tick += fire
+        t.Start()
+
+    # ------------------------------------------------------------ bookmarks
+    def bookmarks(self):
+        return list(self.api._settings.get("bookmarks") or [])
+
+    def toggle_bookmark(self, tab):
+        bm = self.bookmarks()
+        if any(x["url"] == tab.url for x in bm):
+            bm = [x for x in bm if x["url"] != tab.url]
+        else:
+            bm.append({"url": tab.url, "title": (tab.title or tab.host)[:60], "favicon": tab.favicon})
+        self.api.set_settings({"bookmarks": bm[:60]})
 
     def bg_color(self):
         return Color.FromArgb(255, 28, 28, 30) if self.dark else Color.FromArgb(255, 245, 245, 247)
@@ -387,6 +473,9 @@ class BrowserWindow:
             m = json.loads(e.TryGetWebMessageAsString())
         except Exception:
             return
+        self.handle(m)
+
+    def handle(self, m):
         t, tab = m.get("t"), self.active
         if t == "hello":
             if not self.tabs:
@@ -427,6 +516,43 @@ class BrowserWindow:
             self.api._notify("Browsing data cleared")
         elif t == "app":
             self.api._focus_main()
+        elif t == "height":
+            h = int(m.get("px") or 0)
+            if 40 <= h <= 400 and h != self.bar_h:
+                self.bar_h = h
+                self.content.Padding = WinForms.Padding(0, h, 0, 0)
+                if not self.overlay:
+                    self.chrome.Height = h
+            return
+        elif t == "overlay":
+            self.set_overlay(bool(m.get("on")))
+            return
+        elif t == "bookmark" and tab:
+            self.toggle_bookmark(tab)
+        elif t == "open":
+            (tab.navigate(self.resolve(m.get("url"))) if tab and not m.get("newtab") else self.new_tab(m.get("url")))
+        elif t == "move":
+            x = next((q for q in self.tabs if q.id == m.get("id")), None)
+            if x:
+                self.tabs.remove(x)
+                self.tabs.insert(max(0, min(int(m.get("to", 0)), len(self.tabs))), x)
+        elif t == "duplicate" and tab:
+            self.new_tab(tab.url)
+        elif t == "cycle" and self.tabs and tab:
+            i = (self.tabs.index(tab) + int(m.get("d", 1))) % len(self.tabs)
+            self.select(self.tabs[i].id)
+        elif t == "setopt":
+            k = m.get("k")
+            if k in ("browser_trackers", "browser_fingerprint", "browser_https_only", "browser_gpc", "browser_clear_on_close",
+                     "block_adult", "browser_search", "browser_bookmarks_bar"):
+                self.api.set_settings({k: m.get("v")})
+                if k in ("browser_fingerprint", "browser_trackers") and tab and tab.core:
+                    tab.core.Reload()
+        elif t == "tor":
+            self.api.tor_set(bool(m.get("v")))
+            self.api._notify("Tor is turning " + ("on. Open a new browser window once it is connected." if m.get("v") else "off."), "info")
+        elif t == "signin":
+            self.api.sign_in()
         self.push()
 
     def push_soon(self):
@@ -445,12 +571,15 @@ class BrowserWindow:
         t.Start()
 
     def push(self):
-        try:
-            c = self.chrome.CoreWebView2
-        except Exception:
-            return
-        if c is None:
-            return
+        if self.embedded:
+            c = None
+        else:
+            try:
+                c = self.chrome.CoreWebView2
+            except Exception:
+                return
+            if c is None:
+                return
         a = self.active
         url = a.url if a else ""
         if url.startswith(self.base):
@@ -466,16 +595,111 @@ class BrowserWindow:
             "loading": bool(a and a.loading),
             "blocked": a.blocked if a else 0,
             "media": a.media[-12:] if a else [],
+            "bookmarks": self.bookmarks(),
+            "bookmarked": bool(a and any(x["url"] == a.url for x in self.bookmarks())),
+            "bar": bool(self.api._settings.get("browser_bookmarks_bar", True)),
+            "login": self.login,
+            "zoom": round(a.wv.ZoomFactor * 100) if a else 100,
+            "search": self.api._settings.get("browser_search", "duckduckgo"),
+            "adult": bool(self.api._settings.get("block_adult", True)),
+            "torState": __import__("tor").state.get("status"),
             "shield": {"trackers": self.opt("browser_trackers"), "fingerprint": self.opt("browser_fingerprint"),
                        "https": self.opt("browser_https_only"), "private": self.opt("browser_clear_on_close"),
-                       "proxy": bool(self.api._settings.get("proxy")), "gpc": self.opt("browser_gpc")},
+                       "proxy": bool(self.api._settings.get("proxy")), "tor": self.tor, "gpc": self.opt("browser_gpc")},
         }
+        if self.embedded:
+            try:
+                self.main_wv.CoreWebView2.ExecuteScriptAsync("window.bw && bw.state(" + json.dumps(state) + ")")
+            except Exception:
+                pass
+            return
         try:
             c.PostWebMessageAsJson(json.dumps(state))
         except Exception:
             pass
         title = (a.title if a else "") or "Browser"
         self.form.Text = f"{title} – Downloader Browser"
+
+    # ------------------------------------------------------------ embedded placement
+    def place(self, x, y, w, h, show):
+        """Position the page area (physical pixels) inside the main window; show/hide it."""
+        from System.Drawing import Rectangle
+        self.rect = Rectangle(int(x), int(y), max(1, int(w)), max(1, int(h)))
+        if not getattr(self, "fs", False):
+            self.content.Bounds = self.rect
+        self.shown = bool(show)
+        self.content.Visible = self.shown and not self.covered and bool(self.tabs)
+        if self.content.Visible:
+            self.content.BringToFront()
+
+    def cover(self, on):
+        """Something in the app UI (menu, dialog, toast...) must appear above the page: swap the native
+        page for a screenshot of it, because HTML can't draw over a native window."""
+        if on == self.covered:
+            return
+        self.covered = on
+        tab = self.active
+        if not on:
+            self.content.Visible = self.shown and bool(self.tabs)
+            if self.content.Visible:
+                self.content.BringToFront()
+            self.main_wv.CoreWebView2.ExecuteScriptAsync("window.bw && bw.snap(null)")
+            return
+        if not (tab and tab.core and self.content.Visible):
+            return
+        import base64
+        from System import Action
+        from System.IO import MemoryStream
+        from System.Threading.Tasks import Task, TaskScheduler
+        from Microsoft.Web.WebView2.Core import CoreWebView2CapturePreviewImageFormat
+        ms = MemoryStream()
+
+        def done(task):
+            try:
+                img = "data:image/jpeg;base64," + base64.b64encode(bytes(ms.ToArray())).decode()
+                self.main_wv.CoreWebView2.ExecuteScriptAsync("window.bw && bw.snap(" + json.dumps(img) + ")")
+            except Exception:
+                pass
+            if self.covered:
+                self.content.Visible = False
+        tab.core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Jpeg, ms).ContinueWith(
+            Action[Task](done), TaskScheduler.FromCurrentSynchronizationContext())
+
+    def _on_resize(self, sender, e):
+        self.chrome.Width = self.form.ClientSize.Width
+        if self.overlay:
+            self.chrome.Height = self.form.ClientSize.Height
+
+    def set_overlay(self, on):
+        """Menus open: grow the toolbar over the page, showing a snapshot of the page behind them."""
+        if on == self.overlay:
+            return
+        self.overlay = on
+        if not on:
+            self.chrome.Height = self.bar_h
+            return
+        tab = self.active
+        grow = lambda: setattr(self.chrome, "Height", self.form.ClientSize.Height)  # noqa: E731
+        if not (tab and tab.core):
+            grow()
+            return
+        import base64
+        from System import Action
+        from System.IO import MemoryStream
+        from System.Threading.Tasks import Task, TaskScheduler
+        from Microsoft.Web.WebView2.Core import CoreWebView2CapturePreviewImageFormat
+        ms = MemoryStream()
+
+        def done(task):
+            try:
+                img = "data:image/jpeg;base64," + base64.b64encode(bytes(ms.ToArray())).decode()
+                self.chrome.CoreWebView2.PostWebMessageAsJson(json.dumps({"t": "backdrop", "src": img}))
+            except Exception:
+                pass
+            if self.overlay:
+                grow()
+        tab.core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Jpeg, ms).ContinueWith(
+            Action[Task](done), TaskScheduler.FromCurrentSynchronizationContext())
 
     # ------------------------------------------------------------ tabs
     def new_tab(self, url=None):
@@ -485,6 +709,10 @@ class BrowserWindow:
         return t
 
     def select(self, tid):
+        if self.embedded:
+            self.content.Visible = self.shown and not self.covered
+            if self.content.Visible:
+                self.content.BringToFront()
         for t in self.tabs:
             if t.id == tid:
                 self.active = t
@@ -504,6 +732,11 @@ class BrowserWindow:
         self.content.Controls.Remove(t.wv)
         t.wv.Dispose()
         if not self.tabs:
+            if self.embedded:
+                self.active = None
+                self.content.Visible = False
+                self.push()
+                return
             self.form.Close()
             return
         if self.active is t:
@@ -511,20 +744,42 @@ class BrowserWindow:
         self.push()
 
     def set_fullscreen(self, on):
+        if self.embedded:
+            self.fs = on
+            if on:
+                self.content.Bounds = self.form.ClientRectangle
+                self.content.BringToFront()
+            elif getattr(self, "rect", None):
+                self.content.Bounds = self.rect
+            # (runs on the UI thread: never use the blocking evaluate_js here)
+            self.main_wv.CoreWebView2.ExecuteScriptAsync(f"window.bw && bw.fullscreen({'true' if on else 'false'})")
+            self.api.win_fullscreen(on)
+            return
         f = self.form
         if on:
             self._prev = (f.FormBorderStyle, f.WindowState)
             self.chrome.Visible = False
+            self.content.Padding = WinForms.Padding(0)
             f.FormBorderStyle = getattr(WinForms.FormBorderStyle, "None")
             f.WindowState = WinForms.FormWindowState.Maximized
         else:
             self.chrome.Visible = True
+            self.content.Padding = WinForms.Padding(0, self.bar_h, 0, 0)
             if hasattr(self, "_prev"):
                 f.FormBorderStyle, f.WindowState = self._prev
 
     def set_theme(self, dark):
         self.dark = dark
-        self.form.BackColor = self.content.BackColor = self.bg_color()
+        self.content.BackColor = self.bg_color()
+        if self.embedded:
+            for t in self.tabs:
+                try:
+                    t.core.Profile.PreferredColorScheme = (CoreWebView2PreferredColorScheme.Dark if dark
+                                                           else CoreWebView2PreferredColorScheme.Light)
+                except Exception:
+                    pass
+            return
+        self.form.BackColor = self.bg_color()
         self._dark_titlebar()
         try:
             self.chrome.CoreWebView2.ExecuteScriptAsync(f"setTheme('{'dark' if dark else 'light'}')")
@@ -588,10 +843,24 @@ def bring_to_front(form):
     t.Start()
 
 
-def open_window(api, url=None):
-    if BrowserWindow.instances:
-        b = BrowserWindow.instances[-1]
+def open_window(api, url=None, login=False):
+    same = [b for b in BrowserWindow.instances if b.login == login and not getattr(b, "embedded", False)]
+    if same:
+        b = same[-1]
         b.new_tab(url)
         bring_to_front(b.form)
         return b
-    return BrowserWindow(api, url)
+    return BrowserWindow(api, url, login)
+
+
+def embedded(api, url=None):
+    b = next((x for x in BrowserWindow.instances if getattr(x, "embedded", False)), None)
+    if b is None:
+        b = BrowserWindow(api, None, embedded=True)
+        b.new_tab(url)
+        return b
+    if url and b.active and b.active.url.startswith(b.base + "newtab"):
+        b.active.navigate(b.resolve(url))
+    else:
+        b.new_tab(url)
+    return b

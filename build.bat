@@ -11,9 +11,9 @@ python make_icon.py || goto :fail
 python -m PyInstaller --noconfirm --clean --windowed --name Downloader --icon assets\icon.ico ^
   --add-data "ui;ui" --add-data "assets;assets" ^
   --add-binary "bin\ffmpeg.exe;bin" --add-binary "bin\ffprobe.exe;bin" --add-binary "bin\aria2c.exe;bin" ^
-  --add-binary "bin\lux.exe;bin" --add-binary "bin\qjs.exe;bin" ^
+  --add-binary "bin\lux.exe;bin" --add-binary "bin\qjs.exe;bin" --add-data "bin\tor;bin\tor" ^
   --hidden-import browser --hidden-import engines --hidden-import streamproxy --hidden-import music ^
-  --hidden-import updater --hidden-import version ^
+  --hidden-import updater --hidden-import version --hidden-import tor ^
   --collect-all yt_dlp_ejs --collect-all curl_cffi --collect-all streamlink --collect-all ytmusicapi ^
   --collect-submodules gallery_dl --collect-submodules you_get --copy-metadata streamlink ^
   app.py || goto :fail

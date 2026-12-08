@@ -16,6 +16,16 @@ import engines as E
 
 _yt = None
 _yt_lock = threading.Lock()
+PROXY = None          # set while Tor / a proxy is on
+
+
+def set_proxy(p):
+    global _yt, PROXY
+    if p != PROXY:
+        PROXY = p
+        with _yt_lock:
+            _yt = None
+        _cache.clear()
 _cache = {}
 
 
@@ -24,7 +34,7 @@ def yt():
     with _yt_lock:
         if _yt is None:
             from ytmusicapi import YTMusic
-            _yt = YTMusic()
+            _yt = YTMusic(proxies={"http": PROXY, "https": PROXY} if PROXY else None)
     return _yt
 
 
@@ -38,7 +48,9 @@ def cached(key, ttl, fn):
 
 
 def thumb(item, size=544):
-    th = item.get("thumbnails") or (item.get("thumbnail") or {}).get("thumbnails") or []
+    th = item.get("thumbnails") or item.get("thumbnail") or []
+    if isinstance(th, dict):
+        th = th.get("thumbnails") or []
     if not th:
         return ""
     u = th[-1]["url"]
@@ -221,7 +233,7 @@ def full_lyrics(title, artist="", duration=None, browse_id=None):
         for url in (f"https://lrclib.net/api/get?{q}",
                     "https://lrclib.net/api/search?" + urllib.parse.urlencode({"q": f"{artist} {title}".strip()})):
             try:
-                data = json.loads(urllib.request.urlopen(urllib.request.Request(url, headers=hdr), timeout=12).read())
+                data = json.loads(E.http_get(url, headers=hdr, proxy=PROXY, timeout=15)[1])
             except Exception:
                 continue
             hits = data if isinstance(data, list) else [data]
@@ -246,7 +258,11 @@ def full_lyrics(title, artist="", duration=None, browse_id=None):
             except Exception:
                 pass
         return {"synced": [], "text": "", "source": ""}
-    return cached(("lyr", title.lower(), artist.lower()), 86400, go)
+    key = ("lyr", title.lower(), artist.lower())
+    r = cached(key, 86400, go)
+    if not r.get("synced") and not r.get("text") and not r.get("instrumental"):
+        _cache.pop(key, None)          # don't remember a failed lookup (network hiccup)
+    return r
 
 
 def match(title, artist, duration=None):
@@ -273,6 +289,100 @@ def match(title, artist, duration=None):
     return cached(("m", title.lower(), artist.lower()), 86400, go)
 
 
+# --------------------------------------------------------------------------- favourites / history / for you
+LIB_FILE = os.path.join(os.path.expanduser("~"), ".downloader", "music.json")
+_lib_lock = threading.Lock()
+
+
+def _lib():
+    try:
+        with open(LIB_FILE, encoding="utf-8") as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        d = {}
+    d.setdefault("likes", [])
+    d.setdefault("history", [])
+    return d
+
+
+def _lib_save(d):
+    os.makedirs(os.path.dirname(LIB_FILE), exist_ok=True)
+    tmp = LIB_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(d, f, ensure_ascii=False)
+    os.replace(tmp, LIB_FILE)
+
+
+def _slim(t):
+    return {k: t.get(k) for k in ("id", "title", "artist", "album", "duration", "thumb", "explicit")}
+
+
+def likes():
+    return _lib()["likes"]
+
+
+def like(t, on=True):
+    with _lib_lock:
+        d = _lib()
+        d["likes"] = [x for x in d["likes"] if x.get("id") != t.get("id")]
+        if on and t.get("id"):
+            d["likes"].insert(0, _slim(t) | {"added": time.time()})
+        _lib_save(d)
+        _cache.pop("foryou", None)
+        return [x["id"] for x in d["likes"]]
+
+
+def played(t):
+    if not t.get("id"):
+        return
+    with _lib_lock:
+        d = _lib()
+        d["history"] = [_slim(t) | {"at": time.time()}] + [x for x in d["history"] if x.get("id") != t["id"]]
+        del d["history"][200:]
+        _lib_save(d)
+
+
+def for_you():
+    """Recommendation shelves from what you like and play: YouTube Music radio of your top seeds,
+    mixed and with songs you already know filtered out."""
+    def go():
+        d = _lib()
+        known = {x["id"] for x in d["likes"]} | {x["id"] for x in d["history"][:30]}
+        # seeds: recent likes first, then most recently played; one per artist for variety
+        seeds, artists = [], set()
+        for x in d["likes"][:10] + d["history"][:20]:
+            a = (x.get("artist") or "").split(",")[0].strip().lower()
+            if x.get("id") and a not in artists:
+                seeds.append(x)
+                artists.add(a)
+            if len(seeds) >= 4:
+                break
+        shelves, mix, seen = [], [], set(known)
+        for s in seeds:
+            try:
+                rel = [t for t in up_next(s["id"])["tracks"] if t["id"] not in seen]
+            except Exception:
+                continue
+            for t in rel:
+                seen.add(t["id"])
+            mix += rel[:8]
+            if len(rel) >= 4:
+                shelves.append({"title": f"Because you like {s['title']}", "items": rel[:16]})
+        # interleave seeds for the main mix
+        made = []
+        for i in range(8):
+            for s in shelves:
+                if i < len(s["items"]):
+                    made.append(s["items"][i])
+        out = []
+        if made:
+            out.append({"title": "Made for you", "items": made[:24], "mix": True})
+        if d["history"]:
+            out.append({"title": "Recently played", "items": [dict(x, type="track") for x in d["history"][:16]]})
+        return out + shelves[:3]
+    return cached("foryou", 1200, go)
+
+
 # --------------------------------------------------------------------------- Spotify
 SPOTIFY_RX = re.compile(r"open\.spotify\.com/(?:intl-\w+/)?(track|album|playlist|artist|episode)/([A-Za-z0-9]+)")
 
@@ -286,9 +396,7 @@ def spotify(url):
     kind, sid = m.group(1), m.group(2)
 
     def go():
-        req = urllib.request.Request(f"https://open.spotify.com/embed/{kind}/{sid}",
-                                     headers={"User-Agent": E.UA, "Accept-Language": "en"})
-        html = urllib.request.urlopen(req, timeout=20).read().decode("utf-8", "replace")
+        html = E.http_get(f"https://open.spotify.com/embed/{kind}/{sid}", headers={"Accept-Language": "en"}, proxy=PROXY)[1]
         data = json.loads(re.search(r'<script id="__NEXT_DATA__" type="application/json">(.+?)</script>', html, re.S).group(1))
         ent = data["props"]["pageProps"]["state"]["data"]["entity"]
         imgs = (ent.get("visualIdentity") or {}).get("image") or ent.get("coverArt", {}).get("sources") or []
@@ -345,7 +453,8 @@ def media_plan(path):
     return {"video": is_video, "native": native, "duration": dur, "vcodec": vc, "acodec": ac,
             "width": (v or {}).get("width"), "height": (v or {}).get("height"),
             "vcopy": vc in ("h264",), "acopy": ac in ("aac", "mp3"), "has_audio": bool(a),
-            "title": tags.get("title") or os.path.splitext(os.path.basename(path))[0], "artist": tags.get("artist") or ""}
+            "title": tags.get("title") or re.sub(r"\s*\[[\w-]{11}\]$", "", os.path.splitext(os.path.basename(path))[0]),
+            "artist": tags.get("artist") or ""}
 
 
 def cover_art(path):

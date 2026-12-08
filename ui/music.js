@@ -65,7 +65,12 @@ async function playCurrent() {
   const t = NP.queue[NP.idx];
   if (!t) return;
   const seq = ++NP.loadSeq;
+  // stop the previous song right away (it used to keep playing until the new stream resolved)
+  NP.audio.pause();
+  NP.audio.removeAttribute("src");
+  NP.audio.load();
   NP.cur = t; NP.offset = 0; NP.lyricsId = null;
+  recordPlay(t);
   setNowbar(true);
   $("#nbTitle").textContent = t.title || "Loading…";
   $("#nbArtist").textContent = t.artist || "";
@@ -94,7 +99,7 @@ async function playCurrent() {
     if (nx && nx.id) api().music_prefetch(nx.id);   // next song starts instantly
     NP.fails = 0;
     if (NP.panel) renderPanel();
-    if (!$("#npFull").hidden) renderNP();
+    if (npOpen()) renderNP();
   } catch (e) {
     if (seq !== NP.loadSeq) return;
     NP.fails = (NP.fails || 0) + 1;
@@ -109,6 +114,7 @@ function syncPlayBtn() {
   b.classList.remove("load");
   b.innerHTML = icon(NP.audio.paused ? "play" : "pause");
   $("#npFull").classList.toggle("paused", NP.audio.paused);
+  const fb = $("#npFull .np-c.big"); if (fb) fb.innerHTML = icon(NP.audio.paused ? "play" : "pause");
 }
 
 /* ---------- lyrics (synced from LRCLIB, plain fallback) ---------- */
@@ -148,37 +154,143 @@ function syncLyrics(force) {
   });
 }
 
-/* ---------- full now-playing view (big cover art) ---------- */
+/* ---------- full now-playing view ---------- */
 NP.fullTab = "lyrics";
-function openNP() { if (!NP.cur) return; $("#npFull").hidden = false; closePanel(); renderNP(); }
-function closeNP() { $("#npFull").hidden = true; }
-async function renderNP() {
+const bigArt = (t) => coverOf(t).replace(/=w\d+-h\d+/, "=w1200-h1200").replace("/hqdefault.jpg", "/maxresdefault.jpg");
+const npOpen = () => !$("#npFull").hidden;
+
+/** Fly an image from one rect to another (cover <-> mini player). */
+function flyArt(src, from, to, fromR, toR, ms = 420) {
+  const img = document.createElement("img");
+  img.src = src;
+  img.className = "fly-art";
+  Object.assign(img.style, { left: from.left + "px", top: from.top + "px", width: from.width + "px", height: from.height + "px", borderRadius: fromR + "px" });
+  document.body.appendChild(img);
+  const dx = to.left - from.left, dy = to.top - from.top, s = to.width / from.width;
+  const anim = img.animate([
+    { transform: "translate(0,0) scale(1)", borderRadius: fromR + "px" },
+    { transform: `translate(${dx}px,${dy}px) scale(${s})`, borderRadius: toR / s + "px" },
+  ], { duration: ms, easing: "cubic-bezier(.32,.72,0,1)", fill: "forwards" });
+  return anim.finished.then(() => img.remove());
+}
+
+async function openNP() {
+  if (!NP.cur || npOpen()) return;
+  closePanel();
+  const el = $("#npFull"), mini = $("#nbCover").getBoundingClientRect();
+  el.hidden = false;
+  document.body.classList.add("np-open");
+  renderNP();
+  const art = $(".np-art", el);
+  art.style.visibility = "hidden";
+  el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 320, easing: "ease-out" });
+  await flyArt($("#nbCover").src, mini, art.getBoundingClientRect(), 8, 18);
+  art.style.visibility = "";
+}
+async function closeNP() {
+  const el = $("#npFull");
+  if (!npOpen() || el._closing) return;
+  el._closing = true;
+  const art = $(".np-art", el), from = art.getBoundingClientRect();
+  document.body.classList.remove("np-open");       // mini player comes back, gives the target rect
+  const to = $("#nbCover").getBoundingClientRect();
+  art.style.visibility = "hidden";
+  $("#nbCover").style.visibility = "hidden";
+  const fade = el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 360, easing: "ease-in", fill: "forwards" });
+  await Promise.all([flyArt(art.src, from, to, 18, 8), fade.finished]);
+  $("#nbCover").style.visibility = "";
+  el.hidden = true;
+  fade.cancel();
+  el._closing = false;
+}
+
+function renderNP() {
   const t = NP.cur, el = $("#npFull");
   if (!t || el.hidden) return;
-  const art = coverOf(t).replace(/=w\d+-h\d+/, "=w1200-h1200").replace("/hqdefault.jpg", "/maxresdefault.jpg");
-  el.innerHTML = `<div class="np-bg" style="background-image:url('${esc(art)}')"></div><div class="np-shade"></div>
+  const art = bigArt(t);
+  el.innerHTML = `
+    <div class="np-bg">${[0, 1, 2].map((i) => `<div class="np-blob ${i ? "b" + (i + 1) : ""}" style="background-image:url('${esc(coverOf(t))}')"></div>`).join("")}</div>
+    <div class="np-shade"></div>
     <button class="np-close" title="Close (Esc)">${icon("chevron-down")}</button>
     <div class="np-in">
-      <div class="np-left"><img class="np-art" src="${esc(art)}" alt="" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='${esc(coverOf(t))}'">
-        <div class="np-title">${esc(t.title)}</div><div class="np-artist">${esc(t.artist || "")}</div></div>
-      <div class="np-right"><div class="np-tabs"><button data-t="lyrics" class="${NP.fullTab === "lyrics" ? "on" : ""}">Lyrics</button><button data-t="queue" class="${NP.fullTab === "queue" ? "on" : ""}">Up next</button></div>
-        <div class="np-body" id="npBody"><div class="muted">Loading…</div></div></div>
+      <div class="np-left">
+        <img class="np-art" src="${esc(art)}" alt="" referrerpolicy="no-referrer" title="Play / pause" data-fb="${esc(coverOf(t))}"
+          onload="if(this.naturalWidth<=120&&this.dataset.fb&&this.src!==this.dataset.fb){this.src=this.dataset.fb}" onerror="this.onerror=null;this.src=this.dataset.fb">
+        <div class="np-meta">
+          <div style="min-width:0"><div class="np-title">${esc(t.title)}</div><div class="np-artist">${esc(t.artist || "")}</div></div>
+          ${heartBtn(t, "np-heart")}
+        </div>
+        <div class="np-seek"><div class="np-track" id="npfTrack"><div class="buf"></div><div class="fill"></div><div class="knob"></div></div>
+          <div class="np-times"><span id="npfCur">0:00</span><span id="npfDur">-0:00</span></div></div>
+        <div class="np-ctrls">
+          <button class="np-c sm ${NP.shuffle ? "on" : ""}" data-c="shuffle" title="Shuffle">${icon("shuffle")}</button>
+          <button class="np-c" data-c="prev" title="Previous">${icon("skip-back")}</button>
+          <button class="np-c big" data-c="play" title="Play / pause">${icon(NP.audio.paused ? "play" : "pause")}</button>
+          <button class="np-c" data-c="next" title="Next">${icon("skip-forward")}</button>
+          <button class="np-c sm ${NP.repeat !== "off" ? "on" : ""}" data-c="repeat" title="Repeat">${icon(NP.repeat === "one" ? "repeat-1" : "repeat")}</button>
+        </div>
+        <div class="np-vol">${icon("volume-1")}<input type="range" min="0" max="1" step="0.01" value="${NP.audio.muted ? 0 : NP.audio.volume}" id="npfVol">${icon("volume-2")}</div>
+      </div>
+      <div class="np-right">
+        <div class="np-tabs"><button data-t="lyrics" class="${NP.fullTab === "lyrics" ? "on" : ""}">${icon("mic-vocal")}Lyrics</button><button data-t="queue" class="${NP.fullTab === "queue" ? "on" : ""}">${icon("list-music")}Up next</button></div>
+        <div class="np-body" id="npBody"></div>
+      </div>
     </div>`;
   el.classList.toggle("paused", NP.audio.paused);
-  $(".np-close", el).addEventListener("click", closeNP);
-  $$(".np-tabs button", el).forEach((b) => b.addEventListener("click", () => { NP.fullTab = b.dataset.t; renderNP(); }));
-  const body = $("#npBody");
+  $(".np-close", el).onclick = closeNP;
+  $(".np-art", el).onclick = npToggle;
+  $$(".np-tabs button", el).forEach((b) => b.onclick = () => { NP.fullTab = b.dataset.t; $$(".np-tabs button", el).forEach((x) => x.classList.toggle("on", x === b)); renderNPBody(); });
+  $(".np-ctrls", el).onclick = (e) => {
+    const b = e.target.closest("[data-c]");
+    if (!b) return;
+    ({ play: npToggle, prev: npPrev, next: () => npNext(false), shuffle: () => $("#nbShuffle").click(), repeat: () => $("#nbRepeat").click() })[b.dataset.c]();
+    if (b.dataset.c === "shuffle") b.classList.toggle("on", NP.shuffle);
+    if (b.dataset.c === "repeat") { b.classList.toggle("on", NP.repeat !== "off"); b.innerHTML = icon(NP.repeat === "one" ? "repeat-1" : "repeat"); }
+  };
+  const vol = $("#npfVol");
+  vol.oninput = () => { $("#nbVol").value = vol.value; $("#nbVol").dispatchEvent(new Event("input")); };
+  const tr = $("#npfTrack");
+  const pos = (e) => { const r = tr.getBoundingClientRect(); return Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)); };
+  tr.onmousedown = (e) => {
+    e.preventDefault();
+    tr.classList.add("drag");
+    const show = (ev) => { NP.dragging = true; $(".fill", tr).style.width = $(".knob", tr).style.left = pos(ev) * 100 + "%"; $("#npfCur").textContent = fmtDur(pos(ev) * npDur()); };
+    show(e);
+    const up = (ev) => { document.removeEventListener("mousemove", show); document.removeEventListener("mouseup", up); tr.classList.remove("drag"); NP.dragging = false; npSeek(pos(ev) * npDur()); };
+    document.addEventListener("mousemove", show);
+    document.addEventListener("mouseup", up);
+  };
+  syncNPTime();
+  renderNPBody();
+}
+function syncNPTime() {
+  if (!npOpen() || NP.dragging) return;
+  const d = npDur(), t = npTime(), a = NP.audio;
+  const tr = $("#npfTrack");
+  if (!tr) return;
+  $(".fill", tr).style.width = $(".knob", tr).style.left = d ? (t / d * 100) + "%" : 0;
+  if (a.buffered.length && d) $(".buf", tr).style.width = ((NP.offset + a.buffered.end(a.buffered.length - 1)) / d * 100) + "%";
+  $("#npfCur").textContent = fmtDur(t);
+  $("#npfDur").textContent = "-" + fmtDur(Math.max(0, d - t));
+}
+async function renderNPBody() {
+  const t = NP.cur, body = $("#npBody");
+  if (!t || !body) return;
+  body._synced = null;
   if (NP.fullTab === "queue") {
-    body.innerHTML = NP.queue.map((q, i) => `<div class="qrow ${i === NP.idx ? "cur" : ""}" data-i="${i}">${coverImg(q)}<div class="qm"><div class="qt">${esc(q.title)}</div><div class="qa">${esc(q.artist || "")}</div></div>
-      <span class="muted" style="font-size:11.5px">${q.duration ? fmtDur(q.duration) : ""}</span></div>`).join("");
-    $$(".qrow", body).forEach((r) => r.addEventListener("click", () => { NP.idx = +r.dataset.i; playCurrent(); }));
+    body.innerHTML = `<div class="np-q">${NP.queue.map((q, i) => `<div class="qrow ${i === NP.idx ? "cur" : ""}" data-i="${i}">${coverImg(q)}<div class="qm"><div class="qt">${esc(q.title)}</div><div class="qa">${esc(q.artist || "")}</div></div>
+      <span class="qd">${q.duration ? fmtDur(q.duration) : ""}</span></div>`).join("")}</div>`;
+    $$(".qrow", body).forEach((r) => r.onclick = () => { NP.idx = +r.dataset.i; playCurrent(); });
     const cur = $(".qrow.cur", body); if (cur) cur.scrollIntoView({ block: "center" });
+    if (NP.queue.length < 3 && t.id) { await extendRadio(t.id); if (NP.fullTab === "queue" && NP.cur === t) renderNPBody(); }
     return;
   }
+  body.innerHTML = `<div class="lyr-none"><p>Loading lyrics…</p></div>`;
   const ly = await getLyrics(t);
-  if (NP.cur !== t || el.hidden || NP.fullTab !== "lyrics") return;
+  if (NP.cur !== t || !npOpen() || NP.fullTab !== "lyrics") return;
   renderLyrics(body, ly);
 }
+
 const npTime = () => NP.offset + NP.audio.currentTime;
 const npDur = () => (NP.cur && NP.cur.duration) || NP.audio.duration || 0;
 function npSeek(t) {
@@ -218,6 +330,7 @@ function setupNowbar() {
   a.addEventListener("ended", () => npNext(true));
   a.addEventListener("timeupdate", () => {
     syncLyrics(false);
+    syncNPTime();
     const d = npDur(), t = npTime();
     $("#nbCur").textContent = fmtDur(t);
     $("#nbDur").textContent = fmtDur(d);
@@ -261,11 +374,11 @@ function setupNowbar() {
   vol.addEventListener("input", () => { a.volume = +vol.value; a.muted = false; localStorage.setItem("vol", vol.value); syncMute(); });
   const syncMute = () => { $("#nbMute").innerHTML = icon(a.muted || a.volume === 0 ? "volume-x" : "volume-2"); };
   $("#nbMute").addEventListener("click", () => { a.muted = !a.muted; syncMute(); });
-  $("#nbClose").addEventListener("click", () => { a.pause(); a.removeAttribute("src"); a.load(); NP.cur = null; NP.queue = []; setNowbar(false); closeNP(); markPlaying(); });
+  $("#nbClose").addEventListener("click", () => { a.pause(); a.removeAttribute("src"); a.load(); NP.cur = null; NP.queue = []; $("#npFull").hidden = true; document.body.classList.remove("np-open"); setNowbar(false); markPlaying(); });
   $("#nbQueue").addEventListener("click", () => togglePanel("queue"));
   $("#nbLyrics").addEventListener("click", () => togglePanel("lyrics"));
   $("#nbDl").addEventListener("click", () => { const t = NP.cur; if (t && t.id) downloadSong(t); });
-  $("#npOpen").addEventListener("click", () => ($("#npFull").hidden ? openNP() : closeNP()));
+  $("#npOpen").addEventListener("click", () => (npOpen() ? closeNP() : openNP()));
   $("#nbCover").addEventListener("error", () => { const t = NP.cur; if (t) coverFallback($("#nbCover"), t.id); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#npFull").hidden) closeNP(); });
   if ("mediaSession" in navigator) {
@@ -334,12 +447,13 @@ function trackRows(tracks, { numbered = true } = {}) {
     ${coverImg(t)}
     <div style="min-width:0"><div class="tt">${esc(t.title)}${t.explicit ? `<span class="exp">E</span>` : ""}</div><div class="ta">${esc(t.artist || "")}</div></div>
     <div class="ta alb">${esc(t.album || "")}</div><span class="td">${t.duration ? fmtDur(t.duration) : ""}</span>
-    <span class="tacts"><button class="icon-btn" data-a="dl" title="Download">${icon("download")}</button></span></div>`).join("")}</div>`;
+    <span class="tacts">${heartBtn(t)}<button class="icon-btn" data-a="dl" title="Download">${icon("download")}</button></span></div>`).join("")}</div>`;
 }
 function bindTracks(root, tracks) {
   $$(".trow", root).forEach((r) => r.addEventListener("click", (e) => {
     const i = +r.dataset.i;
     if (e.target.closest('[data-a="dl"]')) { downloadSong(tracks[i]); return; }
+    if (e.target.closest("[data-like]")) { toggleLike(tracks[i]); return; }
     playQueue(tracks, i, { radio: tracks.length < 3 });
     if (tracks.length < 3 && tracks[i].id) extendRadio(tracks[i].id);
   }));
@@ -355,6 +469,7 @@ function mcard(c, i) {
 function bindCards(root, cards) {
   $$(".mcard", root).forEach((el) => el.addEventListener("click", (e) => {
     const c = cards[+el.dataset.i];
+    if (e.target.closest("[data-like]")) { toggleLike(c); return; }
     if (c.type === "track") { playTrack(c); return; }
     if (e.target.closest(".pbtn")) { openCollection(c, true); return; }
     openCollection(c);
@@ -365,26 +480,37 @@ const musicSkel = () => `<div class="shelf"><div class="skel" style="height:22px
 function musicError(msg) { return `<div class="placeholder"><div class="big-ico">${icon("circle-alert")}</div><h4>Couldn't load YouTube Music</h4><p>${esc(msg)}</p></div>`; }
 
 async function musicHome() {
-  MUSIC.view = "home";
+  MUSIC.view = "home"; setMusicTab("home");
   const body = $("#musicBody");
   body.innerHTML = musicSkel();
   const r = await api().music_home();
   if (MUSIC.view !== "home") return;
   if (!r.ok) { body.innerHTML = musicError(r.error); return; }
+  renderShelves(body, r.data);
+  // personal shelves on top once they are ready
+  const fy = await api().music_for_you();
+  if (MUSIC.view !== "home" || !fy.ok || !fy.data.length) return;
+  renderShelves(body, [...fy.data.slice(0, 2), ...r.data]);
+}
+function renderShelves(body, shelves, extraTop = "") {
   const all = [];
-  body.innerHTML = r.data.map((s) => {
+  body.innerHTML = extraTop + shelves.map((s) => {
     const start = all.length;
     all.push(...s.items);
-    return `<div class="shelf"><h3>${esc(s.title)}</h3><div class="shelf-row">${s.items.map((c, k) => mcard(c, start + k)).join("")}</div></div>`;
+    return `<div class="shelf"><h3>${esc(s.title)}${s.mix ? ` <button class="btn tint sm shelf-play" data-mix="${start}">${icon("play")}Play mix</button>` : ""}</h3><div class="shelf-row">${s.items.map((c, k) => mcard(c, start + k)).join("")}</div></div>`;
   }).join("");
   bindCards(body, all);
+  $$("[data-mix]", body).forEach((b) => b.addEventListener("click", () => {
+    const s = shelves.find((x) => x.mix);
+    playQueue(s.items.filter((x) => x.type === "track"), 0, { radio: true });
+  }));
 }
 
 async function musicSearch(q) {
   q = (q || "").trim();
   if (!q) return musicHome();
   if (/open\.spotify\.com\//.test(q)) { openSpotify(q, $("#musicBody")); return; }
-  MUSIC.view = "search:" + q;
+  MUSIC.view = "search:" + q; setMusicTab("");
   const body = $("#musicBody");
   body.innerHTML = musicSkel();
   const r = await api().music_search(q);
@@ -392,12 +518,12 @@ async function musicSearch(q) {
   if (!r.ok) { body.innerHTML = musicError(r.error); return; }
   const d = r.data, cards = [];
   const shelf = (title, items) => { if (!items.length) return ""; const s = cards.length; cards.push(...items); return `<div class="shelf"><h3>${title}</h3><div class="shelf-row">${items.map((c, k) => mcard(c, s + k)).join("")}</div></div>`; };
-  const top = d.top;
+  const top = d.top; MUSIC.top = top;
   body.innerHTML = `
     <div class="top-result">
       ${top ? `<div><h3 style="font-size:19px;font-weight:720;margin-bottom:12px">Top result</h3><div class="top-card ${top.type === "artist" ? "artist" : ""}" id="topCard">
         <img src="${esc(top.thumb)}" alt="" referrerpolicy="no-referrer"><h2>${esc(top.title)}</h2><p>${esc(top.type === "track" ? top.artist : top.sub || top.type)}</p>
-        <div class="btn-row"><button class="btn primary" id="topPlay">${icon("play")}<span>Play</span></button>${top.type === "track" ? `<button class="btn ghost" id="topDl">${icon("download")}<span>Download</span></button>` : ""}</div></div></div>` : ""}
+        <div class="btn-row"><button class="btn primary" id="topPlay">${icon("play")}<span>Play</span></button>${top.type === "track" ? `<button class="btn ghost" id="topDl">${icon("download")}<span>Download</span></button>${heartBtn(top, "btn ghost heart-btn")}` : ""}</div></div></div>` : ""}
       <div style="min-width:0"><h3 style="font-size:19px;font-weight:720;margin-bottom:6px">Songs</h3><div id="songList">${trackRows(d.songs.slice(0, 6), { numbered: false })}</div></div>
     </div>
     ${shelf("Videos", d.videos)}${shelf("Albums", d.albums)}${shelf("Artists", d.artists)}${shelf("Playlists", d.playlists)}
@@ -467,9 +593,83 @@ function renderSpotify(d, target) {
   });
 }
 
+/* ---------- favourites ---------- */
+NP.likes = new Set();
+const isLiked = (id) => !!id && NP.likes.has(id);
+function heartBtn(t, cls = "icon-btn") {
+  if (!t || !t.id) return "";
+  return `<button class="${cls} heart ${isLiked(t.id) ? "on" : ""}" data-like="${esc(t.id)}" title="${isLiked(t.id) ? "Remove from Favourites" : "Add to Favourites"}">${icon("heart")}</button>`;
+}
+function syncHearts() {
+  $$("[data-like]").forEach((b) => {
+    const on = isLiked(b.dataset.like);
+    b.classList.toggle("on", on);
+    b.title = on ? "Remove from Favourites" : "Add to Favourites";
+  });
+}
+async function toggleLike(t) {
+  if (!t || !t.id) return;
+  const on = !isLiked(t.id);
+  // optimistic, with a little pop
+  on ? NP.likes.add(t.id) : NP.likes.delete(t.id);
+  syncHearts();
+  $$(`[data-like="${CSS.escape(t.id)}"]`).forEach((b) => { b.classList.remove("pop"); void b.offsetWidth; b.classList.add("pop"); });
+  NP.likes = new Set(await api().music_like(t, on));
+  syncHearts();
+  toast(on ? "Added to Favourites" : "Removed from Favourites", "ok", 1600);
+  if (MUSIC.view === "likes") musicLikes();
+}
+function recordPlay(t) { if (t && t.id) api().music_played(t); }
+
+function setMusicTab(v) {
+  $$("#mTabs button").forEach((b) => b.classList.toggle("active", b.dataset.v === v));
+}
+async function musicLikes() {
+  MUSIC.view = "likes"; setMusicTab("likes");
+  const body = $("#musicBody");
+  const tracks = await api().music_likes();
+  if (MUSIC.view !== "likes") return;
+  body.innerHTML = `<div class="coll-head"><div class="liked-tile">${icon("heart")}</div>
+    <div style="min-width:0"><div class="kind">Playlist</div><h1>Favourites</h1><p>${tracks.length} song${tracks.length === 1 ? "" : "s"} · saved on this PC</p>
+    <div class="btn-row"><button class="btn primary" id="lPlay" ${tracks.length ? "" : "disabled"}>${icon("play")}<span>Play</span></button>
+    <button class="btn ghost" id="lShuffle" ${tracks.length ? "" : "disabled"}>${icon("shuffle")}<span>Shuffle</span></button>
+    <button class="btn ghost" id="lDl" ${tracks.length ? "" : "disabled"}>${icon("download")}<span>Download all</span></button></div></div></div>
+    ${tracks.length ? trackRows(tracks) : `<div class="placeholder"><div class="big-ico">${icon("heart")}</div><h4>No favourites yet</h4><p>Tap the heart on any song to save it here.</p></div>`}`;
+  bindTracks(body, tracks);
+  if (!tracks.length) return;
+  $("#lPlay").onclick = () => playQueue(tracks, 0);
+  $("#lShuffle").onclick = () => { NP.shuffle = true; $("#nbShuffle").classList.add("on"); playQueue(tracks, Math.floor(Math.random() * tracks.length)); };
+  $("#lDl").onclick = async () => {
+    if (!await confirmSheet(`Download ${tracks.length} songs?`, `Saved as ${(state.settings.audio_format || "mp3").toUpperCase()} with cover art.`, "Download all")) return;
+    for (const t of tracks) await downloadSong(t);
+  };
+}
+async function musicForYou() {
+  MUSIC.view = "foryou"; setMusicTab("foryou");
+  const body = $("#musicBody");
+  body.innerHTML = musicSkel();
+  const r = await api().music_for_you();
+  if (MUSIC.view !== "foryou") return;
+  if (!r.ok) { body.innerHTML = musicError(r.error); return; }
+  if (!r.data.length) {
+    body.innerHTML = `<div class="placeholder"><div class="big-ico">${icon("sparkles")}</div><h4>Your mixes show up here</h4><p>Play some music or tap the heart on songs you love. Recommendations are built from them.</p></div>`;
+    return;
+  }
+  renderShelves(body, r.data);
+}
+
 function setupMusic() {
+  $$("#mTabs button").forEach((b) => b.addEventListener("click", () => {
+    MUSIC.lastSearch = ""; $("#mSearch").value = "";
+    ({ home: () => { setMusicTab("home"); musicHome(); }, foryou: musicForYou, likes: musicLikes })[b.dataset.v]();
+  }));
+  document.addEventListener("click", (e) => {    // hearts anywhere outside track lists (now playing, top result)
+    const b = e.target.closest("[data-like]");
+    if (!b || b.closest(".trow, .mcard")) return;
+    const t = (NP.cur && NP.cur.id === b.dataset.like) ? NP.cur : (MUSIC.top && MUSIC.top.id === b.dataset.like ? MUSIC.top : null);
+    if (t) toggleLike(t);
+  });
   $("#mSearchForm").addEventListener("submit", (e) => { e.preventDefault(); MUSIC.lastSearch = $("#mSearch").value.trim(); musicSearch(MUSIC.lastSearch); });
-  $("#mHomeBtn").addEventListener("click", () => { MUSIC.lastSearch = ""; $("#mSearch").value = ""; musicHome(); });
 }
 
 /* ================================================================== LIBRARY / VIDEO VIEWER */
@@ -510,7 +710,7 @@ async function playFile(path, _hint, audioSiblings) {
   const r = await api().play_local(path);
   if (!r.ok) { toast(r.error, "err"); return; }
   if (!r.video) {
-    const sib = (audioSiblings && audioSiblings.length ? audioSiblings : [{ path }]).map((f) => ({ path: f.path, title: f.name || "" }));
+    const sib = (audioSiblings && audioSiblings.length ? audioSiblings : [{ path }]).map((f) => ({ path: f.path, title: (f.name || "").replace(/\s*\[[\w-]{11}\]$/, "") }));
     let i = sib.findIndex((x) => x.path === path);
     if (i < 0) { sib.unshift({ path }); i = 0; }
     playQueue(sib, i);
@@ -590,3 +790,4 @@ analyze = async function (url) {
   return _analyze(url);
 };
 document.addEventListener("DOMContentLoaded", () => { setupNowbar(); setupMusic(); setupLibrary(); hydrate(); });
+window.addEventListener("pywebviewready", async () => { NP.likes = new Set((await api().music_likes()).map((t) => t.id)); syncHearts(); });

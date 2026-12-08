@@ -150,11 +150,16 @@ function setupSidebarTips() {
 
 /* ------------------------------------------------------------------ navigation */
 const TITLES = { home: "Download", feed: "Feed", browser: "Private Browser", downloads: "Downloads", settings: "Settings" };
+const pageScroll = {};
 function go(page) {
   if (page !== "feed" && state.player) state.player.pause();
+  const prev = $("#page-" + state.page);
+  if (prev) pageScroll[state.page] = prev.scrollTop;   // hidden pages lose their scroll position, keep it
   state.page = page;
   $$(".nav-item").forEach((n) => n.classList.toggle("active", n.dataset.page === page));
   $$(".page").forEach((p) => p.classList.toggle("active", p.id === "page-" + page));
+  const cur = $("#page-" + page);
+  if (cur && pageScroll[page]) cur.scrollTop = pageScroll[page];
   $("#tbTitle").textContent = TITLES[page] + " — Downloader";
   if (page === "feed" && state.feedQuery === null) initFeed();
   if (page === "downloads") renderDownloads();
@@ -408,6 +413,9 @@ async function analyze(url) {
 
 function friendlyError(e) {
   e = e || "Unknown error";
+  if (/not a bot|Sign in to confirm/i.test(e) && document.querySelector("#torPill") && !document.querySelector("#torPill").hidden)
+    return "YouTube is blocking the Tor exit servers right now. Try again in a minute, or sign in once in Settings \u203a Accounts so YouTube trusts the connection.";
+  if (/not a bot|Sign in to confirm/i.test(e)) return "YouTube wants you signed in for this video. Sign in once in Settings \u203a Accounts and try again.";
   if (/timed out|Connection|getaddrinfo|Failed to perform/i.test(e)) return "The site didn't respond. It may be down or blocked on your network. A proxy or VPN in Settings › Network can help.  (" + e.slice(0, 160) + ")";
   if (/logged-in|login|sign in|cookies/i.test(e)) return e + "  →  Turn on “Use browser login” in Settings › Network and pick a browser you're signed in with.";
   if (/Unsupported URL/i.test(e)) return "None of the engines could find a video at that link.";
@@ -649,7 +657,20 @@ async function initFeed() {
   const chips = [...personal.map((c) => ({ ...c, personal: true })), ...CHIPS[state.source].map((c) => ({ label: c, query: c }))];
   $("#chips").innerHTML = chips.map((c, i) => `<button class="chip ${c.personal ? "personal" : ""}" data-q="${esc(c.query)}">${c.personal ? icon("sparkles") : i === personal.length ? icon("flame") : ""}${esc(c.label)}</button>`).join("");
   $$("#chips .chip").forEach((c) => c.addEventListener("click", () => { closeWatch(); loadFeed(c.dataset.q); }));
+  // restore the last feed instantly (it used to reload from scratch every start)
+  try {
+    const saved = JSON.parse(localStorage.getItem("feed:" + state.source) || "null");
+    if (saved && saved.items.length && Date.now() - saved.at < 6 * 3600e3) {
+      state.feedQuery = saved.query; state.feedPage = saved.page; state.feedEnd = false; state.feedItems = [];
+      $$("#chips .chip").forEach((c) => c.classList.toggle("active", c.dataset.q === saved.query));
+      $("#feedGrid").innerHTML = ""; appendFeed(saved.items);
+      return;
+    }
+  } catch (e) { /* ignore */ }
   loadFeed(chips[personal.length] ? chips[personal.length].query : chips[0].query);
+}
+function saveFeed() {
+  try { localStorage.setItem("feed:" + state.source, JSON.stringify({ query: state.feedQuery, page: state.feedPage, items: state.feedItems.slice(0, 240), at: Date.now() })); } catch (e) { /* full */ }
 }
 
 const skelCards = (n) => Array.from({ length: n }, () => `<div class="vcard"><div class="thumb skel"></div><div class="vrow"><div class="skel" style="width:34px;height:34px;border-radius:50%"></div>
@@ -695,6 +716,7 @@ function appendFeed(items) {
   items = items.filter((i) => !known.has(i.url));
   const start = state.feedItems.length;
   state.feedItems.push(...items);
+  saveFeed();
   $("#feedGrid").insertAdjacentHTML("beforeend", items.map((it, k) => feedCard(it, start + k)).join(""));
   $$("#feedGrid .vcard:not([data-b])").forEach((c) => {
     c.dataset.b = 1;

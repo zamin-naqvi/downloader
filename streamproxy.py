@@ -26,6 +26,7 @@ _ctx = ssl.create_default_context()
 _server = None
 PORT = 0
 FFMPEG = None                  # set by app (bundled path)
+SOCKS = None                   # (host, port) when Tor is on: upstream goes through it
 NO_WINDOW = 0x08000000
 
 
@@ -146,6 +147,22 @@ def register_ff(path, video=True, vcopy=True, acopy=True, has_audio=True):
     return f"http://127.0.0.1:{PORT}/x/{_add('ff', path=path, video=video, vcopy=vcopy, acopy=acopy, has_audio=has_audio)}"
 
 
+def _socks_sock(host, port, timeout):
+    import socks
+    return socks.create_connection((host, port), timeout=timeout, proxy_type=socks.SOCKS5,
+                                   proxy_addr=SOCKS[0], proxy_port=SOCKS[1], proxy_rdns=True)
+
+
+class _SocksHTTP(http.client.HTTPConnection):
+    def connect(self):
+        self.sock = _socks_sock(self.host, self.port or 80, self.timeout)
+
+
+class _SocksHTTPS(http.client.HTTPSConnection):
+    def connect(self):
+        self.sock = self._context.wrap_socket(_socks_sock(self.host, self.port or 443, self.timeout), server_hostname=self.host)
+
+
 class Upstream:
     """Keeps one connection open across chunk requests."""
 
@@ -158,6 +175,8 @@ class Upstream:
         if self.conn is None or self.key != key:
             self.close()
             cls = http.client.HTTPSConnection if u.scheme == "https" else http.client.HTTPConnection
+            if SOCKS:
+                cls = _SocksHTTPS if u.scheme == "https" else _SocksHTTP
             self.conn = cls(u.hostname, u.port, timeout=30, **({"context": _ctx} if u.scheme == "https" else {}))
             self.key = key
         h = {k: v for k, v in self.headers.items() if k.lower() not in ("range", "host", "accept-encoding")}

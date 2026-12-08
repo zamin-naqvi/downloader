@@ -1,4 +1,4 @@
-"""Draws the app icon: macOS-style squircle, light-red gradient, white download arrow.
+"""Draws the app icon: rounded squircle tile, light-red gradient, white download arrow.
 Outputs assets/icon.ico (all Windows sizes), ui/logo.png and docs/logo.png."""
 import math
 import os
@@ -10,7 +10,7 @@ S = 1024
 
 
 def squircle_mask(size, margin, n=5.0):
-    """Superellipse |x|^n + |y|^n = 1, the shape of macOS / iOS icons."""
+    """Superellipse |x|^n + |y|^n = 1, a smooth rounded-square icon shape."""
     big = size * 4
     m = Image.new("L", (big, big), 0)
     a = (big - 2 * margin * 4) / 2

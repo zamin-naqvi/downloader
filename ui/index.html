@@ -148,7 +148,11 @@
               <i data-icon="search"></i>
               <input id="mSearch" type="text" placeholder="Search songs, albums, artists, or paste a Spotify link" spellcheck="false">
             </form>
-            <button class="btn ghost sm" id="mHomeBtn"><i data-icon="house"></i>Home</button>
+            <div class="segmented" id="mTabs">
+              <button class="active" data-v="home"><i data-icon="house"></i>Home</button>
+              <button data-v="foryou"><i data-icon="sparkles"></i>For you</button>
+              <button data-v="likes"><i data-icon="heart"></i>Favourites</button>
+            </div>
           </div>
           <div id="musicBody"></div>
         </section>
@@ -172,6 +176,7 @@
 
         <!-- ---------- BROWSER ---------- -->
         <section class="page" id="page-browser">
+          <div id="bwStart">
           <div class="browser-hero">
             <div class="shield-big"><i data-icon="shield-check"></i></div>
             <h2>Private Browser</h2>
@@ -185,6 +190,27 @@
           </div>
           <div class="section-head narrow"><h3>Popular sites</h3><span class="muted" id="sitesCount"></span></div>
           <div class="sites" id="sites"></div>
+        </div>
+          <div id="bwShell" hidden>
+            <div class="bw-tabs" id="bwTabs"></div>
+            <div class="bw-bar">
+              <button class="bw-nb" id="bwBack" title="Back (Alt+←)"><i data-icon="arrow-left"></i></button>
+              <button class="bw-nb" id="bwFwd" title="Forward (Alt+→)"><i data-icon="arrow-right"></i></button>
+              <button class="bw-nb" id="bwReload" title="Reload (Ctrl+R)"><i data-icon="rotate-cw"></i></button>
+              <button class="bw-nb" id="bwHome" title="Start page"><i data-icon="house"></i></button>
+              <form class="bw-omni" id="bwOmni" autocomplete="off">
+                <button type="button" class="bw-site" id="bwSite" title="Site info"><i data-icon="lock"></i></button>
+                <input id="bwAddr" spellcheck="false" placeholder="Search privately or type a web address">
+                <button type="button" class="bw-nb bw-star" id="bwStar" title="Bookmark (Ctrl+D)"><i data-icon="star"></i></button>
+                <button type="button" class="bw-shield" id="bwShield" title="Privacy protection"><i data-icon="shield-check"></i><span>0</span></button>
+              </form>
+              <button class="bw-grab" id="bwGrab" title="Download the video on this page"><i data-icon="download"></i><span>Download</span></button>
+              <button class="bw-nb" id="bwMenu" title="Browser settings"><i data-icon="ellipsis-vertical"></i></button>
+              <div class="bw-prog" id="bwProg"></div>
+            </div>
+            <div class="bw-marks" id="bwMarks"></div>
+            <div class="bw-view" id="bwView"><img id="bwSnap" alt="" hidden></div>
+          </div>
         </section>
 
         <!-- ---------- DOWNLOADS ---------- -->
@@ -320,6 +346,33 @@
               </div>
             </div>
 
+            <div class="group-label">Hide my IP</div>
+            <div class="group">
+              <label class="row"><div class="row-ico" style="--c:#7d4698"><i data-icon="globe-lock"></i></div>
+                <div class="row-main"><div class="row-title">Tor network <span class="pill-free">Free</span></div><div class="row-sub" id="torSub">Sends downloads, music, the feed and the private browser through Tor, so sites can't see your IP address. Slower than a normal connection, and YouTube sometimes blocks Tor: signing in (Accounts) helps.</div></div>
+                <span class="switch"><input type="checkbox" id="setTor"><i></i></span></label>
+              <div class="row" id="torInfo" hidden>
+                <div class="row-ico" style="--c:#30c25c"><i data-icon="shield-check"></i></div>
+                <div class="row-main"><div class="row-title" id="torTitle">Connecting…</div><div class="row-sub" id="torIp"></div><div class="bar" id="torBarWrap"><i id="torBar"></i></div></div>
+                <button class="btn ghost sm" id="torNewId">New identity</button>
+              </div>
+              <div class="row">
+                <div class="row-ico" style="--c:#5856d6"><i data-icon="network"></i></div>
+                <div class="row-main"><div class="row-title">Bridges</div><div class="row-sub">Use one if Tor is blocked in your country</div></div>
+                <div class="select"><select id="setBridges"><option value="">None</option><option value="obfs4">obfs4</option><option value="snowflake">Snowflake</option><option value="meek">meek (Azure)</option></select><i data-icon="chevron-down"></i></div>
+              </div>
+            </div>
+
+            <div class="group-label">Accounts</div>
+            <div class="group">
+              <div class="row">
+                <div class="row-ico" style="--c:#007aff"><i data-icon="log-in"></i></div>
+                <div class="row-main"><div class="row-title">Sign in for downloads</div><div class="row-sub" id="signSub">For private, age-restricted or members-only videos. Chrome and Edge lock their saved logins, so you sign in once inside Downloader instead.</div></div>
+                <button class="btn primary sm" id="signInBtn">Sign in…</button>
+                <button class="btn ghost sm" id="signOutBtn" hidden>Sign out</button>
+              </div>
+            </div>
+
             <div class="group-label">Network</div>
             <div class="group">
               <div class="row">
@@ -329,9 +382,9 @@
               </div>
               <div class="row">
                 <div class="row-ico" style="--c:#a16207"><i data-icon="cookie"></i></div>
-                <div class="row-main"><div class="row-title">Use browser login</div><div class="row-sub">For private videos and sites that need an account (Instagram, Vimeo…). Firefox works best on Windows.</div></div>
+                <div class="row-main"><div class="row-title">Login to use</div><div class="row-sub">Which saved login downloads use. “Downloader sign-in” is the one from Accounts above. Firefox also works.</div></div>
                 <div class="select"><select id="setCookies">
-                  <option value="none">Off</option><option value="firefox">Firefox</option><option value="chrome">Chrome</option>
+                  <option value="none">Off</option><option value="app">Downloader sign-in</option><option value="firefox">Firefox</option><option value="chrome">Chrome</option>
                   <option value="edge">Edge</option><option value="brave">Brave</option><option value="opera">Opera</option>
                 </select><i data-icon="chevron-down"></i></div>
               </div>
@@ -387,6 +440,7 @@
   <div class="viewer" id="viewer" hidden></div>
 
   <div class="update-bar" id="updateBar" hidden></div>
+  <div class="bw-pop" id="bwPop" hidden></div>
   <div class="toasts" id="toasts"></div>
   <div class="modal" id="modal" hidden></div>
 
@@ -395,5 +449,7 @@
   <script src="app.js"></script>
   <script src="music.js"></script>
   <script src="update.js"></script>
+  <script src="net.js"></script>
+  <script src="bw.js"></script>
 </body>
 </html>

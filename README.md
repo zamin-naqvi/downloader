@@ -4,138 +4,134 @@
 
 # Downloader
 
-**Download video and music from 1,800+ sites in the best quality there is.**<br>
-A clean, macOS-style desktop app for Windows with an ad-free YouTube feed, a YouTube Music player with synced lyrics,<br>
-a universal media player and a private Chromium browser.
+### Free video downloader, YouTube Music player and private browser for Windows
 
-[![Release](https://img.shields.io/github/v/release/zamin-naqvi/downloader?color=ff5a5f&label=release)](https://github.com/zamin-naqvi/downloader/releases/latest)
+Download videos and music from **YouTube, TikTok, Instagram, X (Twitter), Facebook, Reddit, Twitch, Vimeo, SoundCloud** and **1,800+ other sites** in the best quality there is, up to 8K, 4K, 60 fps and HDR. Watch YouTube without ads, play YouTube Music with synced lyrics, and browse privately with tracker blocking and free Tor IP hiding.
+
+[![Release](https://img.shields.io/github/v/release/zamin-naqvi/downloader?color=ff5a5f&label=download)](https://github.com/zamin-naqvi/downloader/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/zamin-naqvi/downloader/total?color=ff5a5f)](https://github.com/zamin-naqvi/downloader/releases)
-![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-555)
-![Python](https://img.shields.io/badge/python-3.12-3776ab)
+[![Stars](https://img.shields.io/github/stars/zamin-naqvi/downloader?color=ff5a5f)](https://github.com/zamin-naqvi/downloader/stargazers)
+![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078d4)
 [![License](https://img.shields.io/github/license/zamin-naqvi/downloader?color=555)](LICENSE)
 
-[**Download for Windows**](https://github.com/zamin-naqvi/downloader/releases/latest/download/Downloader-win64.zip) · [Features](#features) · [Screenshots](#screenshots) · [Build from source](#build-from-source)
+**[⬇ Download for Windows](https://github.com/zamin-naqvi/downloader/releases/latest/download/Downloader-win64.zip)** · Free · No ads · No account · Open source
 
-<img src="docs/screenshots/download.png" alt="Downloader main window" width="900">
+<img src="docs/screenshots/download.png" alt="Downloader: download YouTube video in 4K" width="900">
 
 </div>
 
 ---
 
+## Why Downloader
+
+- **One app for every site.** It replaces separate YouTube downloaders, TikTok downloaders, Instagram reel savers and "YouTube to MP3" websites, without the pop-up ads.
+- **The real best quality.** Most downloaders stop at 720p or 1080p. Downloader picks the highest resolution, frame rate and HDR stream and merges it with the best audio, without re-encoding.
+- **Everything built in.** FFmpeg, aria2, Tor and the download engines come bundled. Unzip and run.
+- **Private.** No telemetry, no account. Optional Tor routing hides your IP address.
+
 ## Features
 
-### Download anything
-- **1,800+ sites**: YouTube, TikTok, Instagram, X, Facebook, Reddit, Twitch, Vimeo, SoundCloud, Dailymotion, Bilibili and many more.
-- **Always the best quality**: up to 8K, 60 fps and HDR. The best video and best audio are merged without re-encoding.
-- **Pick exactly what you want**: every resolution with its codec and file size, audio-only as MP3, M4A, FLAC, WAV, Opus or the original stream, and MP4 or MKV output.
-- **Playlists and channels**: choose the items you want and download them all in one click.
-- **Spotify links**: paste a track, album or playlist and the songs are matched on YouTube Music, then played or downloaded there. Spotify's own audio is DRM-locked.
-- **Six engines with automatic fallback**: when one engine can't handle a link, the next one tries.
+### 🎬 Video and audio downloader
+- **1,800+ supported sites**: YouTube, YouTube Shorts, YouTube Music, TikTok, Instagram (reels, posts, stories), X / Twitter, Facebook, Reddit, Twitch (VODs and clips), Kick, Vimeo, Dailymotion, SoundCloud, Bandcamp, Bilibili, Pinterest, LinkedIn, Tumblr, Rumble, Odysee, TED, Internet Archive, Imgur, Streamable and many more.
+- **8K / 4K / 1440p / 1080p / 60 fps / HDR**, in MP4 or MKV.
+- **Every quality listed** with its codec (AV1, VP9, H.264, HEVC) and exact file size before you download.
+- **YouTube to MP3** and other audio formats: MP3, M4A (AAC), FLAC, WAV, Opus or the original stream, with cover art and tags.
+- **Playlist and channel downloader**: pick the videos you want and download them all.
+- **Live stream recorder** for Twitch, Kick and YouTube Live.
+- **Spotify links**: paste a Spotify track, album or playlist and the songs download from YouTube Music.
+- **Fast**: multi-connection downloads, parallel fragments, resume after a stop, and up to 8 downloads at once.
+- Subtitles, chapters, clipboard link detection, drag-and-drop, and importing a list of links from a text file.
 
-| Engine | Used for |
-|---|---|
-| [yt-dlp](https://github.com/yt-dlp/yt-dlp) | Main engine, 1,800+ sites |
-| [Streamlink](https://streamlink.github.io) | Recording live streams (Twitch, Kick, YouTube Live) |
-| [lux](https://github.com/iawia002/lux) | Fast Go engine, strong on Asian sites |
-| [gallery-dl](https://github.com/mikf/gallery-dl) | Posts with images and videos on social and art sites |
-| [you-get](https://github.com/soimort/you-get) | Extra extractors |
-| Direct catcher | Finds `.m3u8` / `.mpd` / `.mp4` streams on any page and pulls them with FFmpeg |
+### 📺 Ad-free YouTube feed
+- Browse and search YouTube with infinite scroll and suggestions based on what you watch.
+- **Watch YouTube without ads** in up to 4K, with no tracking scripts.
+- Frame previews on the seek bar, quality and speed controls, picture-in-picture, chapters and full screen.
 
-- **Fast**: multi-connection downloads with [aria2](https://aria2.github.io), parallel fragment downloads, resume after a stop, and a queue with up to 8 downloads at once.
-- **Extras**: embedded cover art, chapters, subtitles and metadata, clipboard link detection, drag-and-drop, and importing links from a text file.
+### 🎵 YouTube Music player
+- Home, charts, new releases, search, albums, artists and playlists from YouTube Music.
+- **Favourites** and a **For you** page with "Made for you" mixes and "Because you like…" recommendations.
+- **Synced lyrics** that follow the song, plus a full-screen now-playing view with large cover art and an animated blurred background.
+- Queue, radio, shuffle, repeat and media keys. Download any song or a whole album with one click.
 
-### Feed: YouTube without ads
-- Browse and search YouTube with infinite scroll, category chips and suggestions based on what you download.
-- An **ad-free player** with no tracking that plays up to 4K. Streams go through a local proxy, so no YouTube scripts ever load.
-- Hover the seek bar to preview frames, choose quality and speed, use picture-in-picture, chapters, and "more from this channel".
+### ▶️ Media player for every format
+- Plays MP4, MKV, WebM, AVI, MOV, WMV, FLV, TS, HEVC / H.265, AV1, MP3, FLAC, WAV, M4A, Opus, WMA, AC-3, DTS, APE and more.
+- Formats Windows can't play are converted live, and seeking still works.
+- Optional: show the songs in your Windows Music folder.
 
-### Music
-- **YouTube Music** home, charts, new releases, search, albums, artists and playlists.
-- A player bar with queue, shuffle, repeat, radio ("up next") and media keys.
-- A **full-screen now-playing view** with large cover art and a blurred background, and **synced lyrics** that scroll and highlight the current line, Apple Music style.
-- Download single songs or whole albums as tagged MP3s with cover art.
+### 🛡️ Private browser and free IP hiding
+- A Chromium browser with tabs **inside the app**: bookmarks, drag-to-reorder tabs, zoom, and a **Download** button for the video on any page.
+- **Ad blocker and tracker blocker** (65,000+ domains), pop-up blocking and strict tracking prevention.
+- **Anti-fingerprinting**: canvas, WebGL and audio noise, and hidden hardware details.
+- HTTPS-only mode, WebRTC leak protection, Do Not Track / Global Privacy Control, and private sessions that forget everything when closed.
+- **Free Tor mode** hides your IP address for downloads, music, the feed and the browser. Bridges are available for countries that block Tor.
 
-### Player: plays every format
-- MP4, MKV, WebM, AVI, MOV, WMV, FLV, TS and 3GP; H.264, HEVC, VP9 and AV1; MP3, FLAC, WAV, M4A, Opus, WMA, AC-3, DTS, APE and more.
-- Formats Windows can't decode are converted live with FFmpeg, so seeking still works.
-- Edge-to-edge full screen and frame previews on the seek bar.
-- Optional: show the songs in your Windows **Music** folder (off by default).
-
-### Private Browser
-- A Chromium (WebView2) browser with tabs, plus a **Download** button that grabs the video on the page or any stream it detected.
-- **Blocks trackers and ads** (65k-domain blocklist plus Edge's Strict tracking prevention) and blocks pop-ups.
-- **Fingerprint protection**: canvas, WebGL and audio noise, and hidden hardware details.
-- HTTPS-only mode, WebRTC IP-leak protection, Global Privacy Control and Do Not Track.
-- InPrivate sessions that **forget everything on close**, and an optional proxy or Tor (`socks5://127.0.0.1:9050`).
-
-### Built-in safety and updates
-- **Block adult sites** (on by default, 100k+ domains) in downloads, the feed and the browser.
-- **In-app updates**: the app checks GitHub Releases and installs new versions in one click.
-
-### Design
-- A clean macOS-style interface with light and dark mode that can follow Windows.
-- A floating sidebar you can collapse, Windows-style title bar buttons and a full menu bar (File, Edit, View, Go, Downloads, Help).
-- Inter font, Lucide icons and real brand logos.
+### ✨ And more
+- Light and dark mode, a collapsible sidebar and a menu bar with keyboard shortcuts.
+- **Sign in once** inside the app for private, age-restricted or members-only videos.
+- **Adult-site blocking** is on by default.
+- **Automatic updates** from inside the app.
 
 ## Screenshots
 
 | | |
 |---|---|
-| ![Download](docs/screenshots/download.png) | ![Feed](docs/screenshots/feed.png) |
-| **Download**: every quality with codec and size | **Feed**: ad-free YouTube |
-| ![Music](docs/screenshots/music.png) | ![Now playing](docs/screenshots/now-playing.png) |
-| **Music**: YouTube Music home | **Now playing**: synced lyrics |
-| ![Music search](docs/screenshots/music-search.png) | ![Player](docs/screenshots/player.png) |
-| **Music search** and the player bar | **Player**: every format |
-| ![Browser](docs/screenshots/browser.png) | ![Downloads](docs/screenshots/downloads.png) |
-| **Private Browser** | **Downloads** queue |
-| ![Dark mode](docs/screenshots/music-dark.png) | ![Settings](docs/screenshots/settings-dark.png) |
-| **Dark mode** | **Settings** |
+| ![YouTube 4K downloader](docs/screenshots/download.png) | ![Ad-free YouTube feed](docs/screenshots/feed.png) |
+| **Download**: every quality with codec and size | **Feed**: YouTube without ads |
+| ![YouTube Music player](docs/screenshots/music.png) | ![Synced lyrics now playing](docs/screenshots/now-playing.png) |
+| **Music**: YouTube Music on desktop | **Now playing** with synced lyrics |
+| ![Music recommendations](docs/screenshots/for-you.png) | ![Media player for every format](docs/screenshots/player.png) |
+| **For you**: recommendations and mixes | **Player**: plays every format |
+| ![Private browser with ad blocker](docs/screenshots/browser.png) | ![Download manager](docs/screenshots/downloads.png) |
+| **Private Browser** with tracker blocking | **Downloads** queue |
+| ![Dark mode](docs/screenshots/music-dark.png) | ![Settings with Tor](docs/screenshots/settings-dark.png) |
+| **Dark mode** | **Settings**: Tor, privacy, formats |
 
 ## Install
 
-1. Download **[Downloader-win64.zip](https://github.com/zamin-naqvi/downloader/releases/latest/download/Downloader-win64.zip)** from the latest release.
-2. Unzip it anywhere and run `Downloader.exe`.
+1. Download **[Downloader-win64.zip](https://github.com/zamin-naqvi/downloader/releases/latest/download/Downloader-win64.zip)**.
+2. Unzip it and run **Downloader.exe**.
 
-Everything is bundled: Python, FFmpeg, aria2, lux and a JavaScript runtime. Requires Windows 10 or 11 with the WebView2 runtime, which is preinstalled on Windows 11.
+Works on Windows 10 and 11. Nothing else to install. New versions install from inside the app.
 
-## Build from source
+## FAQ
+
+**Is it free?** Yes, free and open source, with no ads and no account.
+
+**Can it download 4K and 8K YouTube videos?** Yes. It always offers the highest quality the site has, including 4K, 8K, 60 fps and HDR.
+
+**Can it download a whole YouTube playlist or channel?** Yes. Paste the link and choose the videos.
+
+**Can I convert YouTube to MP3?** Yes. Choose Audio and MP3 (or FLAC, WAV, M4A or Opus).
+
+**Does it download Spotify songs?** Spotify's audio is DRM-locked, so the same songs are found on YouTube Music and downloaded from there.
+
+**Does it work for Instagram, TikTok, X and Facebook videos?** Yes. For private posts, sign in once in Settings › Accounts.
+
+**Does it hide my IP?** Turn on Tor in Settings › Hide my IP. Tor is free, but slower than a normal connection, and some sites block it.
+
+**Netflix, Disney+ or Prime Video?** No. They use DRM, and Downloader doesn't break DRM.
+
+## Use responsibly
+
+Only download content you have the right to: your own videos, public domain or Creative Commons works, or content whose owner allows downloads. Respect copyright and each site's terms of service.
+
+<details>
+<summary><b>Building from source</b></summary>
 
 ```powershell
 git clone https://github.com/zamin-naqvi/downloader.git
 cd downloader
 python -m pip install -r requirements.txt pyinstaller
-powershell -ExecutionPolicy Bypass -File tools\get-bins.ps1   # ffmpeg, aria2, lux, QuickJS -> bin\
-python app.py                                                 # run from source
-build.bat                                                     # build dist\Downloader\Downloader.exe
+powershell -ExecutionPolicy Bypass -File tools\get-bins.ps1
+python app.py          # run
+build.bat              # build dist\Downloader\Downloader.exe
 ```
-
-## Publishing an update
-
-```powershell
-release.bat 1.1.0 "New: ... Fixed: ..."
-```
-
-This command bumps `version.py`, builds, zips and creates the GitHub release. Every installed copy then shows an **Update available** banner, downloads the new version and restarts into it.
-
-## Project layout
-
-| File | What it does |
-|---|---|
-| `app.py` | Backend API for the UI: analysing links, downloads, feed, settings |
-| `engines.py` | Fallback engines, bundled tools, blocklists |
-| `music.py` | YouTube Music, Spotify matching, lyrics (LRCLIB), local media probing |
-| `streamproxy.py` | Local media server: stream proxy, parallel song cache, live FFmpeg conversion, thumbnails |
-| `browser.py` | Private tabbed WebView2 browser |
-| `updater.py` | GitHub Releases updater |
-| `ui/` | HTML, CSS and JS interface (`app.js`, `music.js`, `player.js`, `update.js`) |
-
-## Disclaimer
-
-Downloader is for downloading content you have the right to download: your own uploads, public domain and Creative Commons works, or content whose owner allows downloads. Respect copyright and each site's terms of service. DRM-protected services (Netflix, Disney+, Spotify audio, etc.) are not supported and won't be.
+</details>
 
 ## Credits
 
-Built on [yt-dlp](https://github.com/yt-dlp/yt-dlp), [FFmpeg](https://ffmpeg.org), [pywebview](https://pywebview.flowrl.com), [ytmusicapi](https://github.com/sigma67/ytmusicapi), [LRCLIB](https://lrclib.net), [Streamlink](https://streamlink.github.io), [gallery-dl](https://github.com/mikf/gallery-dl), [lux](https://github.com/iawia002/lux), [you-get](https://github.com/soimort/you-get), [aria2](https://aria2.github.io), [QuickJS](https://github.com/quickjs-ng/quickjs), [HaGeZi blocklists](https://github.com/hagezi/dns-blocklists), [Inter](https://rsms.me/inter/), [Lucide](https://lucide.dev) and [Simple Icons](https://simpleicons.org).
+Built with [yt-dlp](https://github.com/yt-dlp/yt-dlp), [FFmpeg](https://ffmpeg.org), [Tor](https://www.torproject.org), [pywebview](https://pywebview.flowrl.com), [ytmusicapi](https://github.com/sigma67/ytmusicapi), [LRCLIB](https://lrclib.net), [Streamlink](https://streamlink.github.io), [gallery-dl](https://github.com/mikf/gallery-dl), [lux](https://github.com/iawia002/lux), [you-get](https://github.com/soimort/you-get), [aria2](https://aria2.github.io), [QuickJS](https://github.com/quickjs-ng/quickjs), [HaGeZi blocklists](https://github.com/hagezi/dns-blocklists), [Inter](https://rsms.me/inter/), [Lucide](https://lucide.dev) and [Simple Icons](https://simpleicons.org).
 
-<div align="center"><sub>Made by <a href="https://github.com/zamin-naqvi">@zamin-naqvi</a></sub></div>
+If Downloader is useful to you, **star the repo ⭐**. It helps other people find it.
+
+<sub>Keywords: video downloader, YouTube downloader, YouTube video downloader 4K, YouTube to MP3 converter, YouTube playlist downloader, YouTube Shorts downloader, TikTok video downloader, Instagram reels downloader, Instagram video downloader, Twitter video downloader, X video downloader, Facebook video downloader, Reddit video downloader, Twitch clip downloader, Vimeo downloader, SoundCloud downloader, Spotify playlist downloader, MP3 downloader, music downloader, 8K video downloader, yt-dlp GUI, yt-dlp Windows app, free video downloader for PC, Windows 11 video downloader, ad-free YouTube player, YouTube without ads, YouTube Music desktop app, YouTube Music player Windows, synced lyrics player, universal media player, MKV player, FLAC player, private browser, ad blocker browser, anti-fingerprint browser, free Tor proxy, hide IP address, 4K Video Downloader alternative, IDM alternative, JDownloader alternative, ClipGrab alternative, Seal alternative, Stacher alternative.</sub>

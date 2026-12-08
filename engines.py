@@ -178,11 +178,18 @@ def http_get(url, headers=None, proxy=None, timeout=20):
         r = creq.get(url, headers=h, impersonate="chrome", timeout=timeout,
                      proxies={"http": proxy, "https": proxy} if proxy else None, allow_redirects=True)
         return r.status_code, r.text, str(r.url)
-    except ImportError:
-        import urllib.request
-        req = urllib.request.Request(url, headers=h)
+    except Exception:  # noqa: BLE001
+        if proxy:
+            raise                     # never fall back to a direct connection while a proxy / Tor is on
+    # some servers reset Chrome-impersonated TLS: retry as a plain client
+    import urllib.error
+    import urllib.request
+    req = urllib.request.Request(url, headers=h)
+    try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return r.status, r.read().decode("utf-8", "replace"), r.geturl()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode("utf-8", "replace"), url
 
 
 def ffprobe_duration(path):

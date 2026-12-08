@@ -22,6 +22,7 @@ import yt_dlp
 import engines as E
 import music as M
 import streamproxy
+import tor as T
 import updater as U
 from version import __version__
 
@@ -60,6 +61,10 @@ DEFAULTS = {
     "player_quality": 1080,
     "local_music": False,         # Player: also show songs from the Windows Music folder
     "auto_update": True,
+    "tor": False,                 # route everything through Tor (hides your IP)
+    "tor_bridges": "",            # "", obfs4, snowflake: for countries that block Tor
+    "bookmarks": [],
+    "browser_bookmarks_bar": True,
 }
 
 URL_RE = re.compile(r"https?://[^\s<>\"']+")
@@ -322,6 +327,37 @@ class Api:
             except Exception:
                 pass
 
+    # ---------------------------------------------------------------- tor (free IP hiding)
+    def _tor_ready(self):
+        streamproxy.SOCKS = ("127.0.0.1", T.state["port"])
+        M.set_proxy(T.proxy_url())
+        self._feed_cache.clear()
+        self._reset_embedded()
+        self._notify("Tor is on. Your IP is hidden for downloads, music, the feed and the browser.", "ok")
+
+    def tor_set(self, on):
+        self.set_settings({"tor": bool(on)})
+        self._reset_embedded()
+        if on:
+            br = self._settings.get("tor_bridges") or None
+            T.start(br if br in ("obfs4", "snowflake", "meek") else None, on_ready=self._tor_ready)
+        else:
+            T.stop()
+            streamproxy.SOCKS = None
+            M.set_proxy(self._settings.get("proxy") or None)
+            self._feed_cache.clear()
+        return self.tor_status()
+
+    def tor_status(self):
+        return {k: T.state.get(k) for k in ("status", "progress", "summary", "ip", "is_tor", "error")} | \
+               {"available": bool(T.exe()), "browser_note": bool(__import__("browser").BrowserWindow.instances)}
+
+    def tor_new_identity(self):
+        return T.new_identity()
+
+    def tor_real_ip(self):
+        return T.real_ip() if T.state["status"] != "on" else None
+
     # ---------------------------------------------------------------- updates
     def update_check(self):
         return U.check()
@@ -417,10 +453,16 @@ class Api:
         if ff:
             o["ffmpeg_location"] = os.path.dirname(ff)
         br = self._settings.get("cookies", "none")
-        if br != "none" and self._cookies_ok(br):
+        cf = os.path.join(DATA_DIR, "cookies.txt")
+        if br == "app":
+            if os.path.exists(cf):
+                o["cookiefile"] = cf
+        elif br != "none" and self._cookies_ok(br):
             o["cookiesfrombrowser"] = (br,)
-        if self._settings.get("proxy"):
-            o["proxy"] = self._settings["proxy"]
+        elif br != "none" and os.path.exists(cf):
+            o["cookiefile"] = cf                      # browser locked: fall back to the in-app login
+        if self._proxy():
+            o["proxy"] = self._proxy()
         o.update(extra)
         return o
 
@@ -452,9 +494,8 @@ class Api:
                 st = (False, time.time())
                 if browser not in self._cookie_warned:
                     self._cookie_warned.add(browser)
-                    self._notify(f"{browser.capitalize()} is open, so its login can't be read. Everything still works "
-                                 f"without it. For sign-in sites, close {browser.capitalize()} or pick Firefox in "
-                                 f"Settings › Network.", "info")
+                    self._notify(f"{browser.capitalize()} locks its saved logins, so they can't be read. Use Settings ? Accounts ? "
+                                 "Sign in instead: you sign in once inside Downloader.", "info")
             self._cookie_state[browser] = st
         return st[0]
 
@@ -467,6 +508,10 @@ class Api:
             return False
         self._cookie_state[br] = (False, time.time())
         return True
+
+    def _proxy(self):
+        """Tor when it is on, else the user's own proxy, else direct."""
+        return T.proxy_url() or (self._settings.get("proxy") or None)
 
     def _blocked(self, url, extractor=""):
         return bool(self._settings.get("block_adult")) and E.is_adult(url, extractor)
@@ -508,13 +553,24 @@ class Api:
                 err = errors[-1] if errors else E.clean(e)
                 if attempt or not CF_RX.search(err or ""):
                     break
+        if not info and T.proxy_url() and re.search(r"not a bot|Sign in to confirm|HTTP Error 429|403", err or ""):
+            for _ in range(3):              # this Tor exit is blocked: switch exit server and retry
+                errors.clear()
+                T.new_identity()
+                try:
+                    with yt_dlp.YoutubeDL(self._opts(extract_flat="in_playlist", logger=Log(), socket_timeout=25)) as ydl:
+                        info = ydl.extract_info(url, download=False)
+                    err = None
+                    break
+                except Exception as e:  # noqa: BLE001
+                    err = errors[-1] if errors else E.clean(e)
         if info and self._blocked(url, info.get("extractor_key") or ""):
             return {"ok": False, "error": self.BLOCK_MSG, "blocked": True}
 
         if not info:
             if err and NO_FALLBACK_RX.search(err) and "Unsupported URL" not in err:
                 return {"ok": False, "error": err}
-            r, fb_errors = E.probe_fallbacks(url, self._settings.get("proxy") or None)
+            r, fb_errors = E.probe_fallbacks(url, self._proxy())
             if r:
                 return {"ok": True, "type": "generic", "url": url, **r}
             return {"ok": False, "error": err or "Nothing found at that link.",
@@ -797,13 +853,13 @@ class Api:
                              "FFmpegEmbedSubtitle": "Adding subtitles",
                              "FFmpegVideoRemuxer": "Remuxing"}.get(d.get("postprocessor"), "Finishing")
 
-        o = self._opts(outtmpl=os.path.join(folder, "%(title).150B [%(id)s].%(ext)s"),
+        o = self._opts(outtmpl=os.path.join(folder, "%(title).180B.%(ext)s"),
                        progress_hooks=[hook], postprocessor_hooks=[pp_hook],
                        concurrent_fragment_downloads=8, retries=10, fragment_retries=10,
                        noplaylist=True, overwrites=False, continuedl=True, live_from_start=False)
         # aria2: many connections per file. YouTube throttles parallel ranges, so it keeps the native downloader.
         aria = E.tool("aria2c")
-        if s.get("use_aria2") and aria and "youtu" not in p["url"]:
+        if s.get("use_aria2") and aria and "youtu" not in p["url"] and not (self._proxy() or "").startswith("socks"):
             n = int(s.get("connections") or 16)
             o["external_downloader"] = {"http": aria}
             o["external_downloader_args"] = {"aria2c": [f"-x{n}", f"-s{n}", "-k1M", "--file-allocation=none",
@@ -894,7 +950,7 @@ class Api:
             p, s = job.payload, self._settings
             folder = s["folder"]
             os.makedirs(folder, exist_ok=True)
-            proxy = s.get("proxy") or None
+            proxy = self._proxy()
             try:
                 eng = job.engine
                 if eng == "streamlink":
@@ -905,6 +961,10 @@ class Api:
                     path = E.download_gallery(job, p["url"], folder, proxy)
                 elif eng == "you-get":
                     path = E.download_youget(job, p["url"], p.get("opt"), folder)
+                elif eng == "direct" and (proxy or "").startswith("socks"):
+                    # FFmpeg and aria2 can't use SOCKS: let yt-dlp fetch the stream through Tor
+                    job.payload = dict(p, url=p.get("opt") or p["url"])
+                    path = self._run_ytdlp(job)
                 elif eng == "direct":
                     path = E.download_direct(job, p.get("opt") or p["url"], folder, job.title, p.get("referer"),
                                              proxy, int(s.get("connections") or 16))
@@ -995,6 +1055,18 @@ class Api:
             return shelves
         return self._safe(go)
 
+    def music_likes(self):
+        return [dict(x, type="track") for x in M.likes()]
+
+    def music_like(self, track, on=True):
+        return M.like(track, on)
+
+    def music_played(self, track):
+        threading.Thread(target=M.played, args=(track,), daemon=True).start()
+
+    def music_for_you(self):
+        return self._safe(M.for_you)
+
     def music_search(self, q, kind=None):
         return self._safe(M.search, q, kind)
 
@@ -1043,8 +1115,7 @@ class Api:
         self._feed_cache[key] = (time.time(), res)
         return res
 
-    @staticmethod
-    def _working_audio(info):
+    def _working_audio(self, info):
         """YouTube poisons some stream links (403). Probe the audio formats in parallel, best first,
         and return the best one that actually answers."""
         import concurrent.futures as cf
@@ -1054,10 +1125,16 @@ class Api:
                 and f.get("ext") in ("m4a", "webm", "mp4", "mp3")]
         fmts.sort(key=lambda f: (f.get("ext") == "m4a", f.get("abr") or f.get("tbr") or 0), reverse=True)
 
+        proxy = T.proxy_url()
+
         def probe(f):
             h = dict(f.get("http_headers") or {"User-Agent": E.UA})
             h["Range"] = "bytes=0-65535"
             try:
+                if proxy:
+                    from curl_cffi import requests as creq
+                    r = creq.get(f["url"], headers=h, proxies={"http": proxy, "https": proxy}, timeout=20)
+                    return r.status_code in (200, 206) and len(r.content) > 0
                 with urllib.request.urlopen(urllib.request.Request(f["url"], headers=h), timeout=8) as r:
                     return r.status in (200, 206) and len(r.read(65536)) > 0
             except Exception:  # noqa: BLE001
@@ -1114,7 +1191,7 @@ class Api:
                             continue
                         seen.add(p.lower())
                         st = os.stat(p)
-                        out.append({"path": p, "name": os.path.splitext(f)[0], "ext": ext[1:].upper(), "size": st.st_size,
+                        out.append({"path": p, "name": re.sub(r"\s*\[[\w-]{11}\]$", "", os.path.splitext(f)[0]), "ext": ext[1:].upper(), "size": st.st_size,
                                     "mtime": st.st_mtime, "audio": ext in M.AUDIO_EXT,
                                     "thumb": streamproxy.thumb_url(p), "local": folder != self._settings["folder"]})
           except OSError:
@@ -1124,6 +1201,66 @@ class Api:
 
     # --------------------------------------------------------------- browser
     def open_browser(self, url=None):
+        """Open a page in the Private Browser built into the main window."""
+        import browser
+        try:
+            self._on_ui(lambda: browser.embedded(self, url))
+        except Exception as e:  # noqa: BLE001
+            self._notify(f"Couldn't open the browser: {E.clean(e)[:120]}", "err")
+            return False
+        return True
+
+    def _bw(self):
+        import browser
+        return next((b for b in browser.BrowserWindow.instances if getattr(b, "embedded", False)), None)
+
+    def bw(self, msg):
+        b = self._bw()
+        if b is None:
+            if msg.get("t") in ("newtab", "nav", "open"):
+                return self.open_browser(msg.get("url") or None)
+            return False
+        self._on_ui(lambda: b.handle(msg))
+        return True
+
+    def bw_place(self, x, y, w, h, show):
+        b = self._bw()
+        if b:
+            self._on_ui(lambda: b.place(x, y, w, h, show))
+
+    def bw_cover(self, on):
+        b = self._bw()
+        if b:
+            self._on_ui(lambda: b.cover(bool(on)))
+
+    def bw_push(self):
+        b = self._bw()
+        if b:
+            self._on_ui(b.push)
+        return bool(b and b.tabs)
+
+    def _reset_embedded(self):
+        """Proxy / Tor changed: the page engine has to restart with the new network settings."""
+        import browser
+        for b in [x for x in browser.BrowserWindow.instances if getattr(x, "embedded", False)]:
+            def kill(b=b):
+                for t in b.tabs:
+                    try:
+                        t.wv.Dispose()
+                    except Exception:  # noqa: BLE001
+                        pass
+                b.tabs, b.active = [], None
+                b.form.Controls.Remove(b.content)
+                b.content.Dispose()
+                browser.BrowserWindow.instances.remove(b)
+            self._on_ui(kill)
+        self._js("window.bw && bw.state({t:'state',tabs:[],active:null,url:''})")
+
+    def win_fullscreen_ui(self, on):
+        self._js(f"window.bw && bw.fullscreen({'true' if on else 'false'})")
+        self.win_fullscreen(on)
+
+    def open_browser_window(self, url=None):
         import browser
         try:
             self._on_ui(lambda: browser.open_window(self, url))
@@ -1132,13 +1269,55 @@ class Api:
             return False
         return True
 
+    def sign_in(self, url=None):
+        """Sign in to sites inside the app (Chrome locks its own cookies). Downloads then use that login."""
+        import browser
+        url = url or "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fwww.youtube.com%2F"
+        self.set_settings({"cookies": "app"})
+        try:
+            self._on_ui(lambda: browser.open_window(self, url, login=True))
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "error": E.clean(e)}
+        return {"ok": True}
+
+    def sign_in_status(self):
+        p = os.path.join(DATA_DIR, "cookies.txt")
+        if not os.path.exists(p):
+            return {"signed": False}
+        sites = set()
+        with open(p, encoding="utf-8", errors="ignore") as f:
+            for line in f:
+                parts = line.rstrip("\n").split("\t")
+                if len(parts) == 7 and re.search(r"SID|sessionid|auth_token|LOGIN_INFO|ds_user_id|reddit_session|sessionId", parts[5]):
+                    sites.add(".".join(parts[0].replace("#HttpOnly_", "").strip(".").split(".")[-2:]))
+        return {"signed": bool(sites), "sites": sorted(sites), "updated": os.path.getmtime(p)}
+
+    def sign_out(self):
+        for p in (os.path.join(DATA_DIR, "cookies.txt"),):
+            try:
+                os.remove(p)
+            except OSError:
+                pass
+        import shutil
+        shutil.rmtree(os.path.join(DATA_DIR, "browser", "login"), ignore_errors=True)
+        self.set_settings({"cookies": "none"})
+        return True
+
     def browser_status(self):
         import browser
-        return [{"seen": b.seen, "tabs": [t.info() | {"blocked": t.blocked, "media": len(t.media)} for t in b.tabs]}
+        return [{"seen": b.seen, "bar_h": b.bar_h, "embedded": getattr(b, "embedded", False), "visible": b.content.Visible, "bounds": [b.content.Left, b.content.Top, b.content.Width, b.content.Height], "tor": b.tor, "login": b.login, "tabs": [t.info() | {"blocked": t.blocked, "media": len(t.media)} for t in b.tabs]}
                 for b in browser.BrowserWindow.instances]
 
 
 def main():
+    try:  # own taskbar identity, so Windows shows the Downloader icon instead of Python's
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("ZaminNaqvi.Downloader")
+    except Exception:  # noqa: BLE001
+        pass
+    # the UI files change with every update: never serve a stale cached copy of them
+    import shutil
+    for sub in ("Cache", "Code Cache", "Service Worker"):
+        shutil.rmtree(os.path.join(DATA_DIR, "webview", "EBWebView", "Default", sub), ignore_errors=True)
     streamproxy.FFMPEG = E.tool("ffmpeg")
     streamproxy.start()
     api = Api()
@@ -1150,6 +1329,8 @@ def main():
     )
     api._window = window
     window.events.shown += api._style_window
+    if api._settings.get("tor"):
+        threading.Thread(target=lambda: api.tor_set(True), daemon=True).start()
     webview.start(http_server=True, private_mode=False, storage_path=os.path.join(DATA_DIR, "webview"),
                   icon=os.path.join(BASE_DIR, "assets", "icon.ico"))
 
