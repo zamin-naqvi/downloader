@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Browser</title>
+<link rel="stylesheet" href="styles.css">
+<style>
+  html, body { background: var(--bg); overflow: hidden; height: 100%; }
+  body { display: flex; flex-direction: column; }
+  .tabs { height: 40px; display: flex; align-items: flex-end; gap: 2px; padding: 0 8px; flex: none; overflow: hidden; }
+  .tab {
+    position: relative; height: 34px; min-width: 60px; max-width: 230px; flex: 1 1 230px; display: flex; align-items: center; gap: 8px;
+    padding: 0 6px 0 12px; border-radius: 10px 10px 0 0; color: var(--text-2); font-size: 12.5px; font-weight: 520; transition: background .15s;
+  }
+  .tab:hover { background: var(--hover); }
+  .tab.active { background: var(--surface); color: var(--text); box-shadow: 0 -0.5px 0 var(--line-2), 0.5px 0 0 var(--line-2), -0.5px 0 0 var(--line-2); }
+  .tab.active::before, .tab.active::after { content: ""; position: absolute; bottom: 0; width: 10px; height: 10px; background: transparent; }
+  .tab.active::before { left: -10px; border-bottom-right-radius: 10px; box-shadow: 4px 4px 0 4px var(--surface); }
+  .tab.active::after { right: -10px; border-bottom-left-radius: 10px; box-shadow: -4px 4px 0 4px var(--surface); }
+  .tab + .tab:not(.active):not(:hover)::before { content: ""; position: absolute; left: -1px; top: 10px; bottom: 10px; width: 1px; background: var(--line-2); }
+  .tab .fav { width: 16px; height: 16px; flex: none; border-radius: 3px; display: grid; place-items: center; }
+  .tab .fav img { width: 16px; height: 16px; }
+  .tab .fav .ico { width: 14px; height: 14px; color: var(--muted); }
+  .tab .ttl { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tab .x { width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center; color: var(--muted); flex: none; }
+  .tab .x:hover { background: var(--press); color: var(--text); }
+  .tab .x .ico { width: 13px; height: 13px; }
+  .newtab { width: 30px; height: 30px; margin: 0 0 2px 4px; border-radius: 8px; display: grid; place-items: center; color: var(--text-2); flex: none; }
+  .newtab:hover { background: var(--hover); }
+  .newtab .ico { width: 17px; height: 17px; }
+  .bar { height: 48px; display: flex; align-items: center; gap: 4px; padding: 0 10px; background: var(--surface); border-bottom: 1px solid var(--line-2); flex: none; }
+  .nb { width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; color: var(--text-2); flex: none; }
+  .nb:hover:not(:disabled) { background: var(--hover); }
+  .nb:disabled { opacity: .35; }
+  .nb .ico { width: 18px; height: 18px; }
+  .omni { flex: 1; height: 34px; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 12px; border-radius: 99px; background: var(--surface-3); margin: 0 6px; transition: box-shadow .15s, background .15s; min-width: 0; }
+  .omni:focus-within { background: var(--surface); box-shadow: 0 0 0 2px var(--accent); }
+  .omni .lock { color: var(--green); display: grid; }
+  .omni .lock.insecure { color: var(--accent); }
+  .omni .lock .ico { width: 14px; height: 14px; }
+  .omni input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font-size: 13.5px; user-select: text; }
+  .shield { display: flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px 0 8px; border-radius: 99px; background: color-mix(in srgb, var(--green) 15%, transparent); color: var(--green); font-size: 12px; font-weight: 700; flex: none; }
+  .shield .ico { width: 14px; height: 14px; }
+  .shield.off { background: var(--surface-2); color: var(--muted); }
+  .dlb { display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 14px 0 11px; border-radius: 10px; background: var(--accent); color: #fff; font-weight: 650; font-size: 13px; flex: none; box-shadow: 0 2px 8px rgba(255,90,95,.3); }
+  .dlb:hover { background: var(--accent-hover); }
+  .dlb .ico { width: 16px; height: 16px; }
+  .dlb .cnt { min-width: 18px; height: 18px; border-radius: 99px; background: rgba(255,255,255,.28); font-size: 11px; display: grid; place-items: center; padding: 0 5px; }
+  .progress { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--accent); width: 0; transition: width .4s ease, opacity .3s; }
+  .pop { position: fixed; top: 86px; right: 10px; width: 320px; padding: 6px; border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-lg), 0 0 0 .5px var(--line-2); z-index: 10; }
+</style>
+</head>
+<body>
+  <div class="tabs" id="tabs"></div>
+  <div class="bar" style="position:relative">
+    <button class="nb" id="back" title="Back (Alt+←)"><i data-icon="arrow-left"></i></button>
+    <button class="nb" id="fwd" title="Forward (Alt+→)"><i data-icon="arrow-right"></i></button>
+    <button class="nb" id="reload" title="Reload (F5)"><i data-icon="rotate-cw"></i></button>
+    <button class="nb" id="home" title="Home"><i data-icon="house"></i></button>
+    <form class="omni" id="omni" autocomplete="off">
+      <span class="lock" id="lock" title="Secure connection"><i data-icon="lock"></i></span>
+      <input id="addr" spellcheck="false" placeholder="Search privately or type a web address">
+      <span class="shield" id="shield" title="Trackers and ads blocked on this page"><i data-icon="shield-check"></i><span id="blocked">0</span></span>
+    </form>
+    <button class="dlb" id="grab" title="Download the video on this page"><i data-icon="download"></i><span>Download</span><span class="cnt" id="mcount" hidden>0</span></button>
+    <button class="nb" id="menu" title="Menu"><i data-icon="ellipsis-vertical"></i></button>
+    <div class="progress" id="prog"></div>
+  </div>
+  <div class="menu-pop" id="pop" hidden style="top:88px"></div>
+
+<script src="icons.js"></script>
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const icon = (n) => `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[n] || ICONS.globe}</svg>`;
+document.querySelectorAll("i[data-icon]").forEach((el) => el.innerHTML = icon(el.dataset.icon));
+const send = (t, extra = {}) => window.chrome.webview.postMessage(JSON.stringify({ t, ...extra }));
+function setTheme(t) { document.documentElement.dataset.theme = t; }
+setTheme(new URLSearchParams(location.search).get("theme") || "light");
+let S = { tabs: [], media: [] };
+
+window.chrome.webview.addEventListener("message", (e) => {
+  S = e.data;
+  render();
+});
+
+function render() {
+  $("#tabs").innerHTML = S.tabs.map((t) => `<div class="tab ${t.id === S.active ? "active" : ""}" data-id="${t.id}" title="${esc(t.title)}">
+      <span class="fav">${t.loading ? `<svg class="ico spin" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2.4" stroke-linecap="round">${ICONS["loader-circle"]}</svg>`
+        : t.favicon ? `<img src="${esc(t.favicon)}" onerror="this.replaceWith(document.createRange().createContextualFragment(icon('globe')))">` : icon("globe")}</span>
+      <span class="ttl">${esc(t.title || "New tab")}</span><button class="x" data-close="${t.id}" title="Close tab (Ctrl+W)">${icon("x")}</button></div>`).join("")
+    + `<button class="newtab" id="newtab" title="New tab (Ctrl+T)">${icon("plus")}</button>`;
+  if (document.activeElement !== $("#addr")) $("#addr").value = S.url || "";
+  $("#back").disabled = !S.canBack;
+  $("#fwd").disabled = !S.canFwd;
+  $("#reload").innerHTML = icon(S.loading ? "x" : "rotate-cw");
+  $("#reload").title = S.loading ? "Stop" : "Reload (F5)";
+  const lock = $("#lock");
+  lock.hidden = !S.url;
+  lock.classList.toggle("insecure", !S.secure);
+  lock.innerHTML = icon(S.secure ? "lock" : "lock-open");
+  lock.title = S.secure ? "Secure connection (HTTPS)" : "Not secure";
+  $("#blocked").textContent = S.blocked;
+  $("#shield").classList.toggle("off", !S.shield || !S.shield.trackers);
+  $("#shield").title = `${S.blocked} trackers, ads and pop-ups blocked on this page`;
+  const n = (S.media || []).length;
+  $("#mcount").hidden = !n;
+  $("#mcount").textContent = n;
+  $("#grab").hidden = !S.url;
+  const p = $("#prog");
+  p.style.opacity = S.loading ? 1 : 0;
+  p.style.width = S.loading ? "70%" : "100%";
+  if (!S.loading) setTimeout(() => { if (!S.loading) p.style.width = 0; }, 400);
+}
+
+$("#tabs").addEventListener("click", (e) => {
+  const x = e.target.closest("[data-close]");
+  if (x) { send("close", { id: x.dataset.close }); return; }
+  if (e.target.closest("#newtab")) { send("newtab"); return; }
+  const t = e.target.closest(".tab");
+  if (t) send("select", { id: t.dataset.id });
+});
+$("#tabs").addEventListener("auxclick", (e) => { const t = e.target.closest(".tab"); if (t && e.button === 1) send("close", { id: t.dataset.id }); });
+$("#back").onclick = () => send("back");
+$("#fwd").onclick = () => send("fwd");
+$("#reload").onclick = () => send(S.loading ? "stop" : "reload");
+$("#home").onclick = () => send("home");
+$("#omni").onsubmit = (e) => { e.preventDefault(); send("nav", { url: $("#addr").value }); $("#addr").blur(); };
+$("#addr").addEventListener("focus", () => setTimeout(() => $("#addr").select(), 0));
+
+function popup(items) {
+  const pop = $("#pop");
+  if (!pop.hidden) { pop.hidden = true; return; }
+  pop.innerHTML = items.map((it, i) => it === "-" ? `<div class="msep"></div>` : it.head ? `<div style="padding:8px 10px 4px;font-size:11px;font-weight:600;color:var(--muted)">${esc(it.head)}</div>`
+    : `<button class="mi" data-i="${i}">${icon(it.icon)}<span class="lbl">${esc(it.label)}</span><span class="kbd">${esc(it.kbd || "")}</span></button>`).join("");
+  pop.style.right = "10px"; pop.style.left = "auto";
+  pop.hidden = false;
+  pop.onclick = (e) => { const b = e.target.closest(".mi"); if (b) { pop.hidden = true; items[+b.dataset.i].run(); } };
+}
+$("#grab").onclick = () => {
+  const media = S.media || [];
+  if (!media.length) { send("grab"); flash(); return; }
+  popup([{ label: "Download this page (best quality)", icon: "sparkles", run: () => { send("grab"); flash(); } }, "-", { head: "Streams found on this page" },
+    ...media.slice().reverse().map((m) => ({ label: `${m.kind} · ${m.name}`, icon: m.kind === "HLS" || m.kind === "DASH" ? "radio" : "file-video", run: () => send("grabmedia", { url: m.url, kind: m.kind }) }))]);
+};
+function flash() { const b = $("#grab span"); b.textContent = "Sent ✓"; setTimeout(() => b.textContent = "Download", 1600); }
+$("#menu").onclick = () => {
+  const sh = S.shield || {};
+  popup([{ label: "New tab", icon: "plus", kbd: "Ctrl+T", run: () => send("newtab") },
+    { label: "Zoom in", icon: "zoom-in", kbd: "Ctrl++", run: () => send("zoom", { v: "in" }) },
+    { label: "Zoom out", icon: "zoom-out", kbd: "Ctrl+-", run: () => send("zoom", { v: "out" }) },
+    { label: "Actual size", icon: "square", kbd: "Ctrl+0", run: () => send("zoom", { v: "reset" }) }, "-",
+    { head: `Protection: ${[sh.trackers && "trackers", sh.fingerprint && "fingerprint", sh.https && "HTTPS-only", sh.private && "private", sh.proxy && "proxy"].filter(Boolean).join(" · ") || "off"}` },
+    { label: "Clear browsing data now", icon: "trash-2", run: () => send("clear") },
+    { label: "Developer tools", icon: "code", kbd: "F12", run: () => send("devtools") }, "-",
+    { label: "Back to Downloader", icon: "app-window", run: () => send("app") }]);
+};
+document.addEventListener("mousedown", (e) => { if (!e.target.closest("#pop") && !e.target.closest("#menu") && !e.target.closest("#grab")) $("#pop").hidden = true; });
+document.addEventListener("keydown", (e) => {
+  const c = e.ctrlKey;
+  if (c && e.key.toLowerCase() === "t") { e.preventDefault(); send("newtab"); }
+  else if (c && e.key.toLowerCase() === "w") { e.preventDefault(); send("close", { id: S.active }); }
+  else if (c && e.key.toLowerCase() === "l") { e.preventDefault(); $("#addr").focus(); }
+  else if (e.key === "F5") { e.preventDefault(); send("reload"); }
+  else if (e.altKey && e.key === "ArrowLeft") send("back");
+  else if (e.altKey && e.key === "ArrowRight") send("fwd");
+});
+document.addEventListener("contextmenu", (e) => e.preventDefault());
+send("hello");
+</script>
+</body>
+</html>

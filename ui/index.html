@@ -1,0 +1,399 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Downloader</title>
+  <script>
+    // apply theme before first paint (no white flash in dark mode)
+    try {
+      const t = localStorage.getItem("theme") || "system";
+      const dark = t === "dark" || (t === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
+      document.documentElement.dataset.theme = dark ? "dark" : "light";
+      if (localStorage.getItem("sidebar") === "collapsed") document.documentElement.classList.add("sb-collapsed");
+    } catch (e) {}
+  </script>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="rz rz-top" data-edge="top"></div>
+  <div class="rz rz-bottom" data-edge="bottom"></div>
+  <div class="rz rz-left" data-edge="left"></div>
+  <div class="rz rz-right" data-edge="right"></div>
+  <div class="rz rz-tl" data-edge="topleft"></div>
+  <div class="rz rz-tr" data-edge="topright"></div>
+  <div class="rz rz-bl" data-edge="bottomleft"></div>
+  <div class="rz rz-br" data-edge="bottomright"></div>
+
+  <!-- ============================ TITLE BAR ============================ -->
+  <header class="titlebar drag">
+    <div class="tb-left">
+      <img src="logo.png" class="tb-logo" alt="">
+      <nav class="menubar" id="menubar">
+        <button data-menu="file">File</button>
+        <button data-menu="edit">Edit</button>
+        <button data-menu="view">View</button>
+        <button data-menu="go">Go</button>
+        <button data-menu="downloads">Downloads</button>
+        <button data-menu="help">Help</button>
+      </nav>
+    </div>
+    <div class="tb-title" id="tbTitle">Downloader</div>
+    <div class="tb-right">
+      <button class="tb-icon" id="themeQuick" title="Switch theme"><i data-icon="moon"></i></button>
+      <div class="caption">
+        <button class="cap" data-action="min" title="Minimise"><svg viewBox="0 0 10 10"><path d="M0 5h10"/></svg></button>
+        <button class="cap" data-action="max" title="Maximise" id="capMax"><svg viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9" rx="1"/></svg></button>
+        <button class="cap cap-close" data-action="close" title="Close"><svg viewBox="0 0 10 10"><path d="M.5.5l9 9m0-9l-9 9"/></svg></button>
+      </div>
+    </div>
+  </header>
+  <div class="menu-pop" id="menuPop" hidden></div>
+
+  <div class="shell">
+    <!-- ============================ SIDEBAR ============================ -->
+    <aside class="sidebar" id="sidebar">
+      <div class="sb-head">
+        <div class="brand">
+          <img src="logo.png" alt="" class="brand-logo">
+          <div class="brand-text">
+            <div class="brand-name">Downloader</div>
+            <div class="brand-sub">Any site · Best quality</div>
+          </div>
+        </div>
+        <button class="icon-btn sb-toggle" id="sbToggle" title="Collapse sidebar (Ctrl+B)"><i data-icon="panel-left"></i></button>
+      </div>
+
+      <nav class="nav">
+        <div class="nav-label">Library</div>
+        <a class="nav-item active" data-page="home" data-tip="Download"><i data-icon="arrow-down-to-line"></i><span>Download</span></a>
+        <a class="nav-item" data-page="feed" data-tip="Feed"><i data-icon="flame"></i><span>Feed</span></a>
+        <a class="nav-item" data-page="music" data-tip="Music"><i data-icon="music"></i><span>Music</span></a>
+        <a class="nav-item" data-page="library" data-tip="Player"><i data-icon="square-play"></i><span>Player</span></a>
+        <a class="nav-item" data-page="browser" data-tip="Browser"><i data-icon="shield-check"></i><span>Private Browser</span></a>
+        <a class="nav-item" data-page="downloads" data-tip="Downloads"><i data-icon="list-video"></i><span>Downloads</span><b class="badge" id="navBadge" hidden>0</b></a>
+        <div class="nav-label">App</div>
+        <a class="nav-item" data-page="settings" data-tip="Settings"><i data-icon="settings"></i><span>Settings</span></a>
+      </nav>
+
+      <div class="sb-foot">
+        <button class="folder-card" id="folderCard" title="Open download folder">
+          <i data-icon="folder-open"></i>
+          <div class="fc-text">
+            <div class="folder-title">Saving to</div>
+            <div class="folder-path" id="folderPath">Downloads</div>
+          </div>
+        </button>
+      </div>
+    </aside>
+
+    <!-- ============================ MAIN ============================ -->
+    <main class="main">
+      <div class="pages">
+        <!-- ---------- HOME ---------- -->
+        <section class="page active" id="page-home">
+          <div class="hero">
+            <h1>Download anything.</h1>
+            <p>Paste a link from YouTube, TikTok, Instagram, X and 1,800+ other sites. You always get the highest quality available.</p>
+            <form class="url-bar" id="urlForm" autocomplete="off">
+              <i data-icon="link" class="url-ico"></i>
+              <input id="urlInput" type="text" placeholder="Paste a video, song or playlist link" spellcheck="false">
+              <button type="button" class="btn ghost sm" id="pasteBtn"><i data-icon="clipboard-paste"></i>Paste</button>
+              <button type="submit" class="btn primary" id="analyzeBtn"><span>Get video</span><i data-icon="arrow-right"></i></button>
+            </form>
+            <div class="platforms" id="platformRow"></div>
+            <div class="engines-line" id="enginesLine"></div>
+          </div>
+
+          <div class="clip-banner" id="clipBanner" hidden>
+            <i data-icon="clipboard-paste"></i>
+            <div class="clip-text"><b>Link on your clipboard</b><span id="clipUrl"></span></div>
+            <button class="btn primary sm" id="clipUse">Use link</button>
+            <button class="icon-btn" id="clipDismiss" title="Dismiss"><i data-icon="x"></i></button>
+          </div>
+
+          <div id="result"></div>
+
+          <div class="recent" id="recentWrap" hidden>
+            <div class="section-head"><h3>Recent downloads</h3><a class="link" data-goto="downloads">See all <i data-icon="chevron-right"></i></a></div>
+            <div class="recent-row" id="recentRow"></div>
+          </div>
+        </section>
+
+        <!-- ---------- FEED ---------- -->
+        <section class="page" id="page-feed">
+          <div id="feedView">
+            <div class="feed-head">
+              <form class="search" id="searchForm" autocomplete="off">
+                <i data-icon="search"></i>
+                <input id="searchInput" type="text" placeholder="Search YouTube, no ads, no tracking" spellcheck="false">
+              </form>
+              <div class="segmented" id="sourceSeg">
+                <button class="active" data-v="youtube"><img src="logos/youtube.svg" class="seg-logo" alt="">YouTube</button>
+                <button data-v="soundcloud"><img src="logos/soundcloud.svg" class="seg-logo" alt="">SoundCloud</button>
+              </div>
+            </div>
+            <div class="chips" id="chips"></div>
+            <div class="grid" id="feedGrid"></div>
+            <div class="feed-more" id="feedMore"></div>
+          </div>
+          <div id="watchView" hidden></div>
+        </section>
+
+        <!-- ---------- MUSIC ---------- -->
+        <section class="page" id="page-music">
+          <div class="music-head">
+            <span class="ytm"><img src="logos/youtube.svg" alt="">Music</span>
+            <form class="search" id="mSearchForm" autocomplete="off">
+              <i data-icon="search"></i>
+              <input id="mSearch" type="text" placeholder="Search songs, albums, artists, or paste a Spotify link" spellcheck="false">
+            </form>
+            <button class="btn ghost sm" id="mHomeBtn"><i data-icon="house"></i>Home</button>
+          </div>
+          <div id="musicBody"></div>
+        </section>
+
+        <!-- ---------- PLAYER / LIBRARY ---------- -->
+        <section class="page" id="page-library">
+          <div class="dl-head">
+            <div class="segmented" id="libFilter">
+              <button class="active" data-v="all">All</button>
+              <button data-v="video">Videos</button>
+              <button data-v="audio">Music</button>
+            </div>
+            <form class="search" id="libSearchForm" style="max-width:320px;height:32px" onsubmit="return false"><i data-icon="search"></i><input id="libSearch" placeholder="Filter files" spellcheck="false"></form>
+            <div class="spacer"></div>
+            <label class="inline-switch" title="Also show songs from your Windows Music folder"><span>Songs on this PC</span><span class="switch"><input type="checkbox" id="setLocalMusic"><i></i></span></label>
+            <button class="btn primary sm" id="openMediaBtn"><i data-icon="folder-open"></i>Open file…</button>
+          </div>
+          <p class="muted" style="margin:-6px 0 14px;font-size:12.5px">Plays anything: MP4, MKV, WebM, AVI, MOV, WMV, FLV, HEVC, MP3, FLAC, WAV, M4A, Opus, WMA, AC-3, DTS and more. Formats Windows can't play are converted live with FFmpeg.</p>
+          <div class="dl-list" id="libList"></div>
+        </section>
+
+        <!-- ---------- BROWSER ---------- -->
+        <section class="page" id="page-browser">
+          <div class="browser-hero">
+            <div class="shield-big"><i data-icon="shield-check"></i></div>
+            <h2>Private Browser</h2>
+            <p>A Chromium browser with tabs that blocks trackers and ads, hides your fingerprint and forgets everything when you close it. Found a video? Press <b>Download</b> in the toolbar.</p>
+            <form class="url-bar compact" id="browseForm" autocomplete="off">
+              <i data-icon="search" class="url-ico"></i>
+              <input id="browseInput" type="text" placeholder="Search privately or enter a website" spellcheck="false">
+              <button type="submit" class="btn primary"><span>Open</span><i data-icon="arrow-right"></i></button>
+            </form>
+            <div class="privacy-pills" id="privacyPills"></div>
+          </div>
+          <div class="section-head narrow"><h3>Popular sites</h3><span class="muted" id="sitesCount"></span></div>
+          <div class="sites" id="sites"></div>
+        </section>
+
+        <!-- ---------- DOWNLOADS ---------- -->
+        <section class="page" id="page-downloads">
+          <div class="dl-head">
+            <div class="segmented" id="dlFilter">
+              <button class="active" data-v="all">All</button>
+              <button data-v="active">Active</button>
+              <button data-v="done">Completed</button>
+              <button data-v="failed">Failed</button>
+            </div>
+            <div class="spacer"></div>
+            <div class="segmented icons" id="dlView">
+              <button data-v="list" title="List"><i data-icon="list"></i></button>
+              <button data-v="grid" title="Grid"><i data-icon="layout-grid"></i></button>
+            </div>
+            <button class="btn ghost sm" id="openFolderBtn"><i data-icon="folder-open"></i>Open folder</button>
+            <button class="btn ghost sm" id="clearBtn"><i data-icon="trash-2"></i>Clear finished</button>
+          </div>
+          <div class="dl-list" id="dlList"></div>
+        </section>
+
+        <!-- ---------- SETTINGS ---------- -->
+        <section class="page" id="page-settings">
+          <div class="settings">
+            <div class="group-label">Appearance</div>
+            <div class="group">
+              <div class="row">
+                <div class="row-ico" style="--c:#5e5ce6"><i data-icon="moon"></i></div>
+                <div class="row-main"><div class="row-title">Theme</div></div>
+                <div class="segmented sm" id="setTheme">
+                  <button data-v="light"><i data-icon="sun"></i>Light</button>
+                  <button data-v="dark"><i data-icon="moon"></i>Dark</button>
+                  <button data-v="system"><i data-icon="monitor"></i>Auto</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="group-label">Downloads</div>
+            <div class="group">
+              <div class="row">
+                <div class="row-ico" style="--c:#3b82f6"><i data-icon="folder-open"></i></div>
+                <div class="row-main"><div class="row-title">Save to</div><div class="row-sub" id="setFolder"></div></div>
+                <button class="btn ghost sm" id="setFolderBtn">Change…</button>
+              </div>
+              <div class="row">
+                <div class="row-ico" style="--c:#ff5a5f"><i data-icon="sparkles"></i></div>
+                <div class="row-main"><div class="row-title">Default video quality</div><div class="row-sub">Used for quick downloads and playlists</div></div>
+                <div class="select"><select id="setQuality">
+                  <option value="0">Best available</option><option value="4320">8K</option><option value="2160">4K</option>
+                  <option value="1440">1440p</option><option value="1080">1080p</option><option value="720">720p</option><option value="480">480p</option>
+                </select><i data-icon="chevron-down"></i></div>
+              </div>
+              <div class="row">
+                <div class="row-ico" style="--c:#8b5cf6"><i data-icon="film"></i></div>
+                <div class="row-main"><div class="row-title">Video format</div><div class="row-sub">MP4 plays everywhere. MKV keeps every track as-is.</div></div>
+                <div class="segmented sm" id="setContainer"><button data-v="mp4">MP4</button><button data-v="mkv">MKV</button></div>
+              </div>
+              <div class="row">
+                <div class="row-ico" style="--c:#f97316"><i data-icon="music"></i></div>
+                <div class="row-main"><div class="row-title">Audio format</div><div class="row-sub">For audio-only downloads</div></div>
+                <div class="select"><select id="setAudio">
+                  <option value="mp3">MP3</option><option value="m4a">M4A (AAC)</option><option value="opus">Opus</option>
+                  <option value="flac">FLAC</option><option value="wav">WAV</option><option value="original">Original (no conversion)</option>
+                </select><i data-icon="chevron-down"></i></div>
+              </div>
+              <div class="row">
+                <div class="row-ico" style="--c:#10b981"><i data-icon="layers"></i></div>
+                <div class="row-main"><div class="row-title">Simultaneous downloads</div></div>
+                <div class="stepper" data-key="concurrent" data-min="1" data-max="8"><button data-d="-1">−</button><span id="setConcurrent">3</span><button data-d="1">+</button></div>
+              </div>
+            </div>
+
+            <div class="group-label">Speed</div>
+            <div class="group">
+              <label class="row"><div class="row-ico" style="--c:#eab308"><i data-icon="zap"></i></div>
+                <div class="row-main"><div class="row-title">Multi-connection downloads (aria2)</div><div class="row-sub">Splits each file into parallel connections. YouTube always uses its own fast downloader.</div></div>
+                <span class="switch"><input type="checkbox" id="setAria"><i></i></span></label>
+              <div class="row">
+                <div class="row-ico" style="--c:#0ea5e9"><i data-icon="gauge"></i></div>
+                <div class="row-main"><div class="row-title">Connections per file</div></div>
+                <div class="stepper" data-key="connections" data-min="1" data-max="16" data-step="1"><button data-d="-1">−</button><span id="setConnections">16</span><button data-d="1">+</button></div>
+              </div>
+            </div>
+
+            <div class="group-label">Extras</div>
+            <div class="group">
+              <label class="row"><div class="row-ico" style="--c:#ec4899"><i data-icon="image"></i></div>
+                <div class="row-main"><div class="row-title">Embed cover art</div><div class="row-sub">Adds the thumbnail to the file</div></div>
+                <span class="switch"><input type="checkbox" id="setThumb"><i></i></span></label>
+              <label class="row"><div class="row-ico" style="--c:#0ea5e9"><i data-icon="subtitles"></i></div>
+                <div class="row-main"><div class="row-title">Embed English subtitles</div><div class="row-sub">When the video has them</div></div>
+                <span class="switch"><input type="checkbox" id="setSubs"><i></i></span></label>
+              <label class="row"><div class="row-ico" style="--c:#eab308"><i data-icon="list-video"></i></div>
+                <div class="row-main"><div class="row-title">Embed chapters</div></div>
+                <span class="switch"><input type="checkbox" id="setChapters"><i></i></span></label>
+              <label class="row"><div class="row-ico" style="--c:#64748b"><i data-icon="clipboard-paste"></i></div>
+                <div class="row-main"><div class="row-title">Watch clipboard for links</div><div class="row-sub">Offers to grab links you copy</div></div>
+                <span class="switch"><input type="checkbox" id="setClip"><i></i></span></label>
+            </div>
+
+            <div class="group-label">Safety</div>
+            <div class="group">
+              <label class="row"><div class="row-ico" style="--c:#ff3b30"><i data-icon="ban"></i></div>
+                <div class="row-main"><div class="row-title">Block adult sites</div><div class="row-sub" id="adultSub">Blocks adult websites in downloads, the feed and the browser.</div></div>
+                <span class="switch"><input type="checkbox" id="setAdult"><i></i></span></label>
+            </div>
+
+            <div class="group-label">Private Browser</div>
+            <div class="group">
+              <label class="row"><div class="row-ico" style="--c:#30c25c"><i data-icon="shield-check"></i></div>
+                <div class="row-main"><div class="row-title">Block trackers and ads</div><div class="row-sub" id="trackSub">Strict tracking prevention plus a tracker blocklist</div></div>
+                <span class="switch"><input type="checkbox" id="setTrackers"><i></i></span></label>
+              <label class="row"><div class="row-ico" style="--c:#af52de"><i data-icon="fingerprint"></i></div>
+                <div class="row-main"><div class="row-title">Fingerprint protection</div><div class="row-sub">Adds noise to canvas, WebGL and audio and hides hardware details, so sites can't recognise you</div></div>
+                <span class="switch"><input type="checkbox" id="setFp"><i></i></span></label>
+              <label class="row"><div class="row-ico" style="--c:#007aff"><i data-icon="lock"></i></div>
+                <div class="row-main"><div class="row-title">HTTPS only</div><div class="row-sub">Upgrades every connection to encrypted HTTPS</div></div>
+                <span class="switch"><input type="checkbox" id="setHttps"><i></i></span></label>
+              <label class="row"><div class="row-ico" style="--c:#ff9500"><i data-icon="eye-off"></i></div>
+                <div class="row-main"><div class="row-title">Forget everything on close</div><div class="row-sub">InPrivate sessions: history, cookies and cache are wiped when the browser closes</div></div>
+                <span class="switch"><input type="checkbox" id="setPrivate"><i></i></span></label>
+              <label class="row"><div class="row-ico" style="--c:#34c759"><i data-icon="hand"></i></div>
+                <div class="row-main"><div class="row-title">Tell sites not to sell my data</div><div class="row-sub">Sends Global Privacy Control and Do Not Track signals</div></div>
+                <span class="switch"><input type="checkbox" id="setGpc"><i></i></span></label>
+              <div class="row">
+                <div class="row-ico" style="--c:#5ac8fa"><i data-icon="search"></i></div>
+                <div class="row-main"><div class="row-title">Search engine</div></div>
+                <div class="select"><select id="setSearch">
+                  <option value="duckduckgo">DuckDuckGo</option><option value="brave">Brave Search</option>
+                  <option value="startpage">Startpage</option><option value="google">Google</option>
+                </select><i data-icon="chevron-down"></i></div>
+              </div>
+            </div>
+
+            <div class="group-label">Network</div>
+            <div class="group">
+              <div class="row">
+                <div class="row-ico" style="--c:#8e8e93"><i data-icon="network"></i></div>
+                <div class="row-main"><div class="row-title">Proxy</div><div class="row-sub">Routes downloads and the browser through a proxy or VPN to hide your IP address. For Tor, use socks5://127.0.0.1:9050</div></div>
+                <input class="text-in" id="setProxy" placeholder="socks5://host:port" spellcheck="false">
+              </div>
+              <div class="row">
+                <div class="row-ico" style="--c:#a16207"><i data-icon="cookie"></i></div>
+                <div class="row-main"><div class="row-title">Use browser login</div><div class="row-sub">For private videos and sites that need an account (Instagram, Vimeo…). Firefox works best on Windows.</div></div>
+                <div class="select"><select id="setCookies">
+                  <option value="none">Off</option><option value="firefox">Firefox</option><option value="chrome">Chrome</option>
+                  <option value="edge">Edge</option><option value="brave">Brave</option><option value="opera">Opera</option>
+                </select><i data-icon="chevron-down"></i></div>
+              </div>
+            </div>
+
+            <div class="group-label">Updates</div>
+            <div class="group">
+              <div class="row">
+                <div class="row-ico" style="--c:#ff5a5f"><i data-icon="refresh-cw"></i></div>
+                <div class="row-main"><div class="row-title">Downloader <span id="appVersion"></span></div><div class="row-sub" id="updSub">Checks GitHub for new versions</div></div>
+                <button class="btn ghost sm" id="updCheckBtn">Check for updates</button>
+              </div>
+              <label class="row"><div class="row-ico" style="--c:#34c759"><i data-icon="zap"></i></div>
+                <div class="row-main"><div class="row-title">Check automatically</div><div class="row-sub">Shows a banner when a new version is out</div></div>
+                <span class="switch"><input type="checkbox" id="setAutoUpd"><i></i></span></label>
+            </div>
+
+            <div class="group-label">Engines</div>
+            <div class="group" id="enginesGroup"></div>
+            <div class="settings-foot">
+              <button class="btn ghost sm" id="updateBtn"><i data-icon="refresh-cw"></i>Update engines</button>
+              <button class="btn ghost sm" id="sitesBtn"><i data-icon="globe"></i>Supported sites</button>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <div class="nowbar" id="nowbar" hidden>
+    <div class="nb-left"><button class="np-open" id="npOpen" title="Open now playing"><img id="nbCover" alt="" referrerpolicy="no-referrer"><div style="min-width:0"><div class="t" id="nbTitle"></div><div class="a" id="nbArtist"></div></div></button>
+      <button class="icon-btn" id="nbDl" title="Download this song"><i data-icon="download"></i></button></div>
+    <div class="nb-mid">
+      <div class="nb-ctrls">
+        <button class="icon-btn" id="nbShuffle" title="Shuffle"><i data-icon="shuffle"></i></button>
+        <button class="icon-btn" id="nbPrev" title="Previous"><i data-icon="skip-back"></i></button>
+        <button class="nb-play" id="nbPlay" title="Play/Pause (Space)"><i data-icon="play"></i></button>
+        <button class="icon-btn" id="nbNext" title="Next"><i data-icon="skip-forward"></i></button>
+        <button class="icon-btn" id="nbRepeat" title="Repeat"><i data-icon="repeat"></i></button>
+      </div>
+      <div class="nb-seek"><span id="nbCur">0:00</span><div class="track" id="nbTrack"><div class="buf"></div><div class="fill"></div></div><span id="nbDur">0:00</span></div>
+    </div>
+    <div class="nb-right">
+      <button class="icon-btn" id="nbLyrics" title="Lyrics"><i data-icon="mic-vocal"></i></button>
+      <button class="icon-btn" id="nbQueue" title="Up next"><i data-icon="list-music"></i></button>
+      <button class="icon-btn" id="nbMute" title="Mute"><i data-icon="volume-2"></i></button>
+      <input type="range" id="nbVol" min="0" max="1" step="0.02" value="1">
+      <button class="icon-btn" id="nbClose" title="Close player"><i data-icon="x"></i></button>
+    </div>
+  </div>
+  <div class="np-panel" id="npPanel" hidden></div>
+  <div class="np-full" id="npFull" hidden></div>
+  <div class="viewer" id="viewer" hidden></div>
+
+  <div class="update-bar" id="updateBar" hidden></div>
+  <div class="toasts" id="toasts"></div>
+  <div class="modal" id="modal" hidden></div>
+
+  <script src="icons.js"></script>
+  <script src="player.js"></script>
+  <script src="app.js"></script>
+  <script src="music.js"></script>
+  <script src="update.js"></script>
+</body>
+</html>

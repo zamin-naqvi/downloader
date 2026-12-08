@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>New tab</title>
+<link rel="stylesheet" href="styles.css">
+<style>
+  html, body { overflow: auto; height: auto; min-height: 100%; }
+  body { user-select: none; }
+  .wrap { max-width: 760px; margin: 0 auto; padding: 12vh 24px 40px; text-align: center; }
+  .logo { width: 72px; height: 72px; margin: 0 auto 18px; filter: drop-shadow(0 8px 20px rgba(255,90,95,.35)); }
+  h1 { font-size: 32px; font-weight: 760; letter-spacing: -.04em; }
+  .sub { color: var(--muted); margin-top: 8px; font-size: 14px; }
+  form { margin: 28px auto 0; display: flex; align-items: center; gap: 10px; height: 54px; padding: 0 18px; border-radius: 99px; background: var(--surface); box-shadow: 0 0 0 .5px var(--line-2), var(--shadow); }
+  form:focus-within { box-shadow: 0 0 0 4px var(--accent-soft), 0 0 0 1.5px var(--accent); }
+  form .ico { width: 19px; height: 19px; color: var(--muted); }
+  form input { flex: 1; border: 0; outline: 0; background: none; font-size: 15.5px; user-select: text; }
+  .sites { margin-top: 36px; display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 14px 8px; }
+  .site { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 10px 4px; border-radius: 14px; text-decoration: none; color: var(--text-2); font-size: 12px; font-weight: 550; transition: background .15s; }
+  .site:hover { background: var(--hover); }
+  .site span.l { width: 52px; height: 52px; border-radius: 16px; display: grid; place-items: center; background: #fff; box-shadow: 0 0 0 .5px rgba(0,0,0,.08), 0 3px 10px rgba(0,0,0,.08); overflow: hidden; }
+  .site span.l img { width: 30px; height: 30px; object-fit: contain; }
+  .site span.l img.full { width: 100%; height: 100%; object-fit: cover; }
+  .stats { margin-top: 36px; display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; }
+  .stat { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 99px; background: var(--surface); box-shadow: 0 0 0 .5px var(--line-2); font-size: 12px; font-weight: 600; color: var(--text-2); }
+  .stat .ico { width: 14px; height: 14px; color: var(--green); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <img class="logo" src="logo.png" alt="">
+  <h1>Private Browser</h1>
+  <div class="sub">Trackers blocked · fingerprint hidden · nothing saved when you close</div>
+  <form id="f"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+    <input id="q" placeholder="Search privately or type a web address" autofocus spellcheck="false"></form>
+  <div class="sites" id="sites"></div>
+  <div class="stats">
+    <span class="stat"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg>Tracker &amp; ad blocking</span>
+    <span class="stat"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>HTTPS only</span>
+    <span class="stat"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><path d="m3 3 18 18"/></svg>InPrivate session</span>
+  </div>
+</div>
+<script>
+const SITES = [["youtube","YouTube","https://www.youtube.com","svg"],["tiktok","TikTok","https://www.tiktok.com","svg"],["instagram","Instagram","https://www.instagram.com","svg"],
+  ["x","X","https://x.com","svg"],["facebook","Facebook","https://www.facebook.com/watch","svg"],["reddit","Reddit","https://www.reddit.com","svg"],["twitch","Twitch","https://www.twitch.tv","svg"],
+  ["kick","Kick","https://kick.com","png"],["vimeo","Vimeo","https://vimeo.com/watch","svg"],["soundcloud","SoundCloud","https://soundcloud.com/discover","svg"],
+  ["dailymotion","Dailymotion","https://www.dailymotion.com","png"],["pinterest","Pinterest","https://www.pinterest.com/videos","svg"],["bilibili","Bilibili","https://www.bilibili.com","jpg"],
+  ["rumble","Rumble","https://rumble.com","png"]];
+document.getElementById("sites").innerHTML = SITES.map(([k, n, u, e]) => `<a class="site" href="${u}"><span class="l"><img src="logos/${k}.${e}" class="${e !== "svg" ? "full" : ""}" alt=""></span>${n}</a>`).join("");
+const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+document.documentElement.dataset.theme = dark ? "dark" : "light";
+document.getElementById("f").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const v = document.getElementById("q").value.trim();
+  if (!v) return;
+  const engines = { duckduckgo: "https://duckduckgo.com/?q=", brave: "https://search.brave.com/search?q=", startpage: "https://www.startpage.com/do/search?q=", google: "https://www.google.com/search?q=" };
+  const se = engines[new URLSearchParams(location.search).get("s")] || engines.duckduckgo;
+  location.href = /^https?:\/\//.test(v) ? v : (!/\s/.test(v) && /\.[a-z]{2,}/i.test(v)) ? "https://" + v : se + encodeURIComponent(v);
+});
+</script>
+</body>
+</html>

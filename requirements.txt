@@ -1,0 +1,10 @@
+yt-dlp[default]
+yt-dlp-ejs
+curl_cffi
+pywebview>=6.2
+pythonnet
+gallery-dl
+streamlink
+you-get
+ytmusicapi
+Pillow

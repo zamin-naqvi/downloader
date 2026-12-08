@@ -1,0 +1,32 @@
+# build output
+build/
+dist/
+*.spec
+build.log
+release/
+__pycache__/
+*.pyc
+
+# bundled helper programs (fetched by tools/get-bins.ps1)
+bin/
+
+# media that landed here while testing
+*.mp4
+*.mkv
+*.webm
+*.mp3
+*.m4a
+*.opus
+*.flac
+*.wav
+*.part
+*.part-Frag*
+*.ytdl
+*.webp
+*.jpg
+/*.png
+!docs/**
+.tmp-*/
+
+# old single-file prototype
+downloader.py
