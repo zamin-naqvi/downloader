@@ -96,12 +96,12 @@ class Cache:
                     with self.cv:
                         self.taken[i] = False
                     fails += 1
-                    if fails > 6:
+                    if fails > 12:
                         with self.cv:
                             self.failed = True
                             self.cv.notify_all()
                         return
-                    time.sleep(0.3)
+                    time.sleep(0.6)
                     continue
                 with open(self.path, "r+b") as f:
                     f.seek(a)
@@ -268,9 +268,14 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if s["size"] is None:
                 # probe with a normal-sized range: YouTube answers 403 to tiny ranges like bytes=0-0
-                r = up.get(0, 65535)
-                if r.status >= 400:          # expired / rejected link: tell the player so it can refetch
+                for attempt in range(8):    # fresh YouTube links answer 403 for the first second or two
+                    r = up.get(0, 65535)
+                    if r.status < 400:
+                        break
                     r.read()
+                    up.close()
+                    time.sleep(0.7)
+                if r.status >= 400:          # expired / rejected link: tell the player so it can refetch
                     self._head(502, "text/plain", 0)
                     return
                 cr = r.getheader("Content-Range") or ""
@@ -301,6 +306,13 @@ class Handler(BaseHTTPRequestHandler):
             while end is None or pos <= end:
                 stop = pos + CHUNK - 1 if end is None else min(pos + CHUNK - 1, end)
                 r = up.get(pos, stop)
+                for _ in range(6):
+                    if r.status < 400:
+                        break
+                    r.read()
+                    up.close()
+                    time.sleep(0.7)
+                    r = up.get(pos, stop)
                 if r.status >= 400:
                     r.read()
                     break
