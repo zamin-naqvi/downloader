@@ -15,11 +15,24 @@ async function torRefresh() {
   $("#torIp").textContent = on
     ? (s.ip ? `Sites now see ${s.ip} instead of ${TOR.realIp || "your IP"}${s.is_tor ? " · verified by the Tor Project" : ""}` : "Checking your new IP…")
     : busy ? (s.summary || "Starting Tor") : (s.error || "");
+  if (on && s.method) $("#torTitle").textContent += s.method === "direct" ? "" : ` · via ${s.method}`;
+  $("#setKill").checked = state.settings.tor_killswitch !== false;
+  secRefresh(s);
   const pill = $("#torPill");
   if (pill) { pill.hidden = !on && !busy; pill.classList.toggle("busy", busy); pill.title = on ? `Tor on · IP ${s.ip || "hidden"}` : "Tor connecting"; }
   clearTimeout(TOR.timer);
   if (busy || (on && !s.ip)) TOR.timer = setTimeout(torRefresh, 1000);
   return s;
+}
+
+function secRefresh(t) {
+  const s = state.settings, items = [];
+  items.push(t.status === "on" ? (t.ui_tor ? "Tor on for everything" : "Tor on (restart to cover pictures too)") : t.killswitch ? "Kill switch is holding traffic until Tor connects" : "Tor off: sites can see your IP");
+  if (s.browser_trackers) items.push("trackers blocked");
+  if (s.browser_fingerprint) items.push("fingerprint hidden");
+  if (s.browser_https_only) items.push("HTTPS only");
+  if (s.block_adult) items.push("adult sites blocked");
+  $("#secStatus").textContent = items.join(" · ");
 }
 
 async function signRefresh() {
@@ -36,8 +49,16 @@ document.addEventListener("DOMContentLoaded", () => {
   $("#torPill").addEventListener("click", () => go("settings"));
   $("#setTor").addEventListener("change", async (e) => {
     if (e.target.checked && !TOR.realIp) TOR.realIp = await api().tor_real_ip();
-    await api().tor_set(e.target.checked);
+    const r = await api().tor_set(e.target.checked);
     torRefresh();
+    if (r.restart && await confirmSheet(e.target.checked ? "Restart to finish turning on Tor?" : "Restart to finish turning off Tor?",
+        e.target.checked ? "Downloads, music and the browser use Tor right away. After a restart, every picture and preview in the app goes through Tor too, so nothing reveals your IP."
+                         : "Pictures in the app still go through Tor until you restart.", "Restart now")) api().restart();
+  });
+  $("#setKill").addEventListener("change", async (e) => { await save({ tor_killswitch: e.target.checked }); torRefresh(); });
+  $("#wipeBtn").addEventListener("click", async () => {
+    if (!await confirmSheet("Wipe your traces?", "Deletes download and play history, sign-ins, browser history, cookies and caches. Downloaded files and Favourites are kept.", "Wipe")) return;
+    await api().wipe(); applySettings(await api().get_settings()); pollJobs(); signRefresh(); toast("Traces wiped");
   });
   $("#torNewId").addEventListener("click", async () => { await api().tor_new_identity(); toast("New Tor identity: you now have a different IP", "ok"); torRefresh(); });
   $("#setBridges").addEventListener("change", async (e) => {

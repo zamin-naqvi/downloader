@@ -46,7 +46,8 @@ def _torrc(port, bridges):
              "SafeSocks 0", "Log notice stdout"]
     if bridges:
         cfg = json.load(open(os.path.join(TOR_DIR, "pt_config.json"), encoding="utf-8"))
-        lyre = os.path.join(TOR_DIR, "lyrebird.exe")
+        # torrc treats backslashes in quoted strings as escapes: use forward slashes
+        lyre = os.path.join(TOR_DIR, "lyrebird.exe").replace("\\", "/")
         lines.append(f'ClientTransportPlugin meek_lite,obfs4,snowflake,webtunnel exec "{lyre}"')
         lines.append("UseBridges 1")
         for b in cfg["bridges"].get(bridges, []):
@@ -58,29 +59,66 @@ def _torrc(port, bridges):
     return path
 
 
+def _kill_strays():
+    """A Tor left behind by a crashed app keeps the data folder locked: stop it."""
+    me = os.path.normcase(os.path.abspath(exe() or ""))
+    try:
+        out = subprocess.run(["wmic", "process", "where", "name='tor.exe'", "get", "ProcessId,ExecutablePath", "/format:csv"],
+                             capture_output=True, text=True, timeout=10, creationflags=E.NO_WINDOW).stdout
+    except Exception:  # noqa: BLE001
+        out = ""
+    for line in out.splitlines():
+        parts = line.strip().split(",")
+        if len(parts) >= 3 and parts[-1].isdigit() and os.path.normcase(parts[1]) == me:
+            if not (_proc and _proc.pid == int(parts[-1])):
+                subprocess.run(["taskkill", "/pid", parts[-1], "/f"], capture_output=True, creationflags=E.NO_WINDOW)
+    try:
+        os.remove(os.path.join(DATA, "lock"))
+    except OSError:
+        pass
+
+
+FIXED_PORT = 9152          # the main window's pictures are sent through this port when Tor is on
+
+
+def _port():
+    try:
+        sk = socket.socket()
+        sk.bind(("127.0.0.1", FIXED_PORT))
+        sk.close()
+        return FIXED_PORT
+    except OSError:
+        return _free_port()
+
+
 def _run(bridges, on_ready):
     global _proc
-    port = _free_port()
+    _kill_strays()
+    port = _port()
     try:
-        _proc = subprocess.Popen([exe(), "-f", _torrc(port, bridges)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        proc = _proc = subprocess.Popen([exe(), "-f", _torrc(port, bridges)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                  text=True, encoding="utf-8", errors="replace", creationflags=E.NO_WINDOW, cwd=TOR_DIR)
     except Exception as e:  # noqa: BLE001
         state.update(status="error", error=str(e)[:200])
         return
     state.update(port=port, status="connecting", progress=0)
-    for line in _proc.stdout:
+    state["log"] = []
+    for line in proc.stdout:
+        if _proc is not proc:
+            break
+        state["log"] = (state["log"] + [line.rstrip()])[-40:]
         m = re.search(r"Bootstrapped (\d+)%.*?: (.*)", line)
         if m:
             state["progress"] = int(m.group(1))
             state["summary"] = m.group(2).strip()
-            if state["progress"] >= 100 and state["status"] != "on":
+            if state["progress"] >= 100 and state["status"] != "on" and _proc is proc:
                 state["status"] = "on"
                 threading.Thread(target=_check_ip, daemon=True).start()
                 if on_ready:
                     on_ready()
         elif "[err]" in line or "[warn] Problem bootstrapping" in line:
             state["error"] = line.split("]", 2)[-1].strip()[:200]
-    if state["status"] != "off":
+    if _proc is proc and state["status"] != "off":   # (a replaced attempt must not touch the new one)
         state.update(status="error" if state["status"] != "on" else "off", port=None)
 
 
@@ -96,6 +134,41 @@ def _check_ip():
         state["ip_error"] = str(e)[:100]
 
 
+def _watchdog(bridges, on_ready, chain):
+    """If Tor makes no progress, switch method: chosen -> obfs4 -> snowflake -> direct."""
+    last, still = -1, 0
+    while state["status"] == "connecting":
+        time.sleep(3)
+        if state["progress"] != last:
+            last, still = state["progress"], 0
+            continue
+        still += 3
+        if still >= (40 if state["progress"] < 10 else 90) and chain:
+            nxt = chain.pop(0)
+            state["summary"] = f"Trying {nxt or 'a direct connection'}…"
+            _stop_proc()
+            state.update(status="connecting", progress=0)
+            threading.Thread(target=_run, args=(nxt, on_ready), daemon=True).start()
+            state["method"] = nxt or "direct"
+            last, still = -1, 0
+    if state["status"] == "error" and chain:
+        nxt = chain.pop(0)
+        state.update(status="connecting", progress=0, error="", method=nxt or "direct")
+        threading.Thread(target=_run, args=(nxt, on_ready), daemon=True).start()
+        _watchdog(nxt, on_ready, chain)
+
+
+def _stop_proc():
+    global _proc
+    if _proc:
+        try:
+            _proc.kill()
+            _proc.wait(5)
+        except Exception:  # noqa: BLE001
+            pass
+        _proc = None
+
+
 def start(bridges=None, on_ready=None):
     with _lock:
         if not exe():
@@ -103,8 +176,10 @@ def start(bridges=None, on_ready=None):
             return state
         if state["status"] in ("connecting", "on"):
             return state
-        state.update(status="connecting", progress=0, error="", ip=None)
+        state.update(status="connecting", progress=0, error="", ip=None, method=bridges or "direct")
         threading.Thread(target=_run, args=(bridges, on_ready), daemon=True).start()
+        chain = [b for b in ("obfs4", "snowflake", None) if b != bridges]
+        threading.Thread(target=_watchdog, args=(bridges, on_ready, chain), daemon=True).start()
     return state
 
 
@@ -112,12 +187,7 @@ def stop():
     global _proc
     with _lock:
         state.update(status="off", port=None, ip=None, progress=0)
-        if _proc:
-            try:
-                _proc.kill()
-            except Exception:
-                pass
-            _proc = None
+        _stop_proc()
     return state
 
 
