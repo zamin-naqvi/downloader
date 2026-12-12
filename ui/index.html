@@ -304,6 +304,9 @@
               <label class="row"><div class="row-ico" style="--c:#0ea5e9"><i data-icon="subtitles"></i></div>
                 <div class="row-main"><div class="row-title">Embed English subtitles</div><div class="row-sub">When the video has them</div></div>
                 <span class="switch"><input type="checkbox" id="setSubs"><i></i></span></label>
+              <label class="row"><div class="row-ico" style="--c:#ff2d55"><i data-icon="mic-vocal"></i></div>
+                <div class="row-main"><div class="row-title">Save lyrics with songs</div><div class="row-sub">Embeds the lyrics and saves a synced .lrc file next to each downloaded song</div></div>
+                <span class="switch"><input type="checkbox" id="setLyrics"><i></i></span></label>
               <label class="row"><div class="row-ico" style="--c:#eab308"><i data-icon="list-video"></i></div>
                 <div class="row-main"><div class="row-title">Embed chapters</div></div>
                 <span class="switch"><input type="checkbox" id="setChapters"><i></i></span></label>
@@ -356,11 +359,23 @@
                 <div class="row-main"><div class="row-title" id="torTitle">Connecting…</div><div class="row-sub" id="torIp"></div><div class="bar" id="torBarWrap"><i id="torBar"></i></div></div>
                 <button class="btn ghost sm" id="torNewId">New identity</button>
               </div>
+              <label class="row"><div class="row-ico" style="--c:#ff3b30"><i data-icon="shield-ellipsis"></i></div>
+                <div class="row-main"><div class="row-title">Kill switch</div><div class="row-sub">While Tor is on but not connected yet, the app stops all traffic instead of using your real IP</div></div>
+                <span class="switch"><input type="checkbox" id="setKill"><i></i></span></label>
               <div class="row">
                 <div class="row-ico" style="--c:#5856d6"><i data-icon="network"></i></div>
-                <div class="row-main"><div class="row-title">Bridges</div><div class="row-sub">Use one if Tor is blocked in your country</div></div>
+                <div class="row-main"><div class="row-title">Bridges</div><div class="row-sub">Only needed if Tor is blocked where you are. If one doesn't connect, the app tries the others by itself.</div></div>
                 <div class="select"><select id="setBridges"><option value="">None</option><option value="obfs4">obfs4</option><option value="snowflake">Snowflake</option><option value="meek">meek (Azure)</option></select><i data-icon="chevron-down"></i></div>
               </div>
+            </div>
+
+            <div class="group-label">Security</div>
+            <div class="group">
+              <div class="row"><div class="row-ico" style="--c:#30c25c"><i data-icon="shield-check"></i></div>
+                <div class="row-main"><div class="row-title">Protection status</div><div class="row-sub" id="secStatus">Checking…</div></div></div>
+              <div class="row"><div class="row-ico" style="--c:#8e8e93"><i data-icon="trash-2"></i></div>
+                <div class="row-main"><div class="row-title">Wipe my traces</div><div class="row-sub">Deletes download and play history, sign-ins, browser data and caches. Your downloaded files and Favourites stay.</div></div>
+                <button class="btn ghost sm" id="wipeBtn">Wipe…</button></div>
             </div>
 
             <div class="group-label">Accounts</div>
@@ -451,5 +466,6 @@
   <script src="update.js"></script>
   <script src="net.js"></script>
   <script src="bw.js"></script>
+  <script src="suggest.js"></script>
 </body>
 </html>

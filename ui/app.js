@@ -956,7 +956,7 @@ function renderRecent(force) {
 }
 
 /* ================================================================== SETTINGS */
-const SWITCHES = { setThumb: "embed_thumbnail", setSubs: "embed_subs", setChapters: "embed_chapters", setClip: "clipboard_watch", setAria: "use_aria2",
+const SWITCHES = { setThumb: "embed_thumbnail", setSubs: "embed_subs", setChapters: "embed_chapters", setClip: "clipboard_watch", setLyrics: "save_lyrics", setAria: "use_aria2",
   setAdult: "block_adult", setTrackers: "browser_trackers", setFp: "browser_fingerprint", setHttps: "browser_https_only", setPrivate: "browser_clear_on_close", setGpc: "browser_gpc" };
 const SELECTS = { setQuality: "max_height", setAudio: "audio_format", setCookies: "cookies", setSearch: "browser_search" };
 

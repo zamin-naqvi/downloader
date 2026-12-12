@@ -28,10 +28,20 @@ def _ver(v):
     return tuple(int(x) for x in re.findall(r"\d+", v or "0")[:4]) or (0,)
 
 
+PROXY = None    # set by the app while Tor / a proxy is on
+
+
 def check():
     try:
-        with urllib.request.urlopen(urllib.request.Request(API, headers=UA), timeout=15) as r:
-            rel = json.loads(r.read())
+        if PROXY:
+            import engines as E
+            st, txt, _ = E.http_get(API, headers=UA, proxy=PROXY, timeout=40)
+            if st in (403, 404, 429):
+                raise urllib.error.HTTPError(API, st, "", {}, None)
+            rel = json.loads(txt)
+        else:
+            with urllib.request.urlopen(urllib.request.Request(API, headers=UA), timeout=15) as r:
+                rel = json.loads(r.read())
     except urllib.error.HTTPError as e:
         if e.code == 404:   # repo has no published release yet: nothing newer than this build
             info = {"ok": True, "current": __version__, "latest": __version__, "available": False, "can_install": False}
@@ -58,6 +68,8 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def _check_page():
+    if PROXY:
+        return {"ok": False, "error": "GitHub is rate-limiting this Tor exit. Try again later.", "current": __version__}
     try:
         opener = urllib.request.build_opener(_NoRedirect)
         opener.open(urllib.request.Request(f"https://github.com/{REPO}/releases/latest", headers={"User-Agent": UA["User-Agent"]}), timeout=15)
@@ -81,14 +93,20 @@ def _install(info):
         state.update(status="downloading", progress=0, error="")
         tmp = tempfile.mkdtemp(prefix="dl-update-")
         zpath = os.path.join(tmp, ASSET)
-        with urllib.request.urlopen(urllib.request.Request(info["asset"], headers={"User-Agent": UA["User-Agent"]}), timeout=60) as r, \
-                open(zpath, "wb") as f:
-            total = int(r.headers.get("Content-Length") or info.get("size") or 0)
-            got = 0
-            while True:
-                buf = r.read(1 << 20)
-                if not buf:
-                    break
+        total = int(info.get("size") or 0)
+        got = 0
+        with open(zpath, "wb") as f:
+            if PROXY:
+                from curl_cffi import requests as creq
+                r = creq.get(info["asset"], headers={"User-Agent": UA["User-Agent"]}, proxies={"http": PROXY, "https": PROXY},
+                             stream=True, timeout=600, allow_redirects=True)
+                total = int(r.headers.get("Content-Length") or total)
+                chunks = r.iter_content(chunk_size=1 << 20)
+            else:
+                r = urllib.request.urlopen(urllib.request.Request(info["asset"], headers={"User-Agent": UA["User-Agent"]}), timeout=60)
+                total = int(r.headers.get("Content-Length") or total)
+                chunks = iter(lambda: r.read(1 << 20), b"")
+            for buf in chunks:
                 f.write(buf)
                 got += len(buf)
                 state["progress"] = round(got * 100 / total, 1) if total else 0

@@ -958,3 +958,12 @@ body.has-nowbar #page-browser.browsing #bwShell { bottom: 96px; }
 .bw-zoom button { width: 28px; height: 26px; border-radius: 7px; background: var(--surface-2); box-shadow: 0 0 0 .5px var(--line-2); font-weight: 700; }
 .bw-zoom span { min-width: 42px; text-align: center; font-size: 12px; font-weight: 650; font-variant-numeric: tabular-nums; }
 body.bw-fs .sidebar, body.bw-fs .titlebar, body.bw-fs .nowbar { visibility: hidden; }
+
+/* search suggestions */
+.suggest { position: fixed; z-index: 2650; padding: 6px; border-radius: 14px; background: var(--surface); box-shadow: var(--shadow-lg), 0 0 0 .5px var(--line-2); animation: menuIn .12s; }
+.suggest .sg { width: 100%; display: flex; align-items: center; gap: 12px; height: 36px; padding: 0 12px; border-radius: 9px; font-size: 14px; text-align: left; color: var(--text); }
+.suggest .sg span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 550; }
+.suggest .sg .ico { width: 15px; height: 15px; color: var(--muted); flex: none; }
+.suggest .sg .ico:last-child { opacity: 0; }
+.suggest .sg:hover, .suggest .sg.on { background: var(--hover); }
+.suggest .sg:hover .ico:last-child { opacity: 1; }

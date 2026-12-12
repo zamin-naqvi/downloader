@@ -59,11 +59,13 @@ DEFAULTS = {
     "browser_gpc": True,
     "browser_search": "duckduckgo",
     "player_quality": 1080,
-    "local_music": False,         # Player: also show songs from the Windows Music folder
+    "local_music": False,
+    "save_lyrics": True,          # music downloads: embed lyrics + save a synced .lrc next to the song         # Player: also show songs from the Windows Music folder
     "auto_update": True,
     "tor": False,                 # route everything through Tor (hides your IP)
     "tor_bridges": "",            # "", obfs4, snowflake: for countries that block Tor
     "bookmarks": [],
+    "tor_killswitch": True,       # Tor on but not connected: block traffic instead of using your real IP
     "browser_bookmarks_bar": True,
 }
 
@@ -329,8 +331,7 @@ class Api:
 
     # ---------------------------------------------------------------- tor (free IP hiding)
     def _tor_ready(self):
-        streamproxy.SOCKS = ("127.0.0.1", T.state["port"])
-        M.set_proxy(T.proxy_url())
+        self._net_guard()
         self._feed_cache.clear()
         self._reset_embedded()
         self._notify("Tor is on. Your IP is hidden for downloads, music, the feed and the browser.", "ok")
@@ -343,14 +344,79 @@ class Api:
             T.start(br if br in ("obfs4", "snowflake", "meek") else None, on_ready=self._tor_ready)
         else:
             T.stop()
-            streamproxy.SOCKS = None
-            M.set_proxy(self._settings.get("proxy") or None)
-            self._feed_cache.clear()
-        return self.tor_status()
+        self._net_guard()
+        self._feed_cache.clear()
+        # the main window's pictures follow the Tor setting it was started with
+        return self.tor_status() | {"restart": bool(on) != self._ui_tor}
 
     def tor_status(self):
-        return {k: T.state.get(k) for k in ("status", "progress", "summary", "ip", "is_tor", "error")} | \
-               {"available": bool(T.exe()), "browser_note": bool(__import__("browser").BrowserWindow.instances)}
+        return {k: T.state.get(k) for k in ("status", "progress", "summary", "ip", "is_tor", "error", "method")} | \
+               {"available": bool(T.exe()), "killswitch": self._killswitch(), "ui_tor": self._ui_tor}
+
+    # ---------------------------------------------------------------- security
+    _ui_tor = False
+
+    def restart(self):
+        """Start a fresh copy of the app, then close this one."""
+        args = [sys.executable] if FROZEN else [sys.executable, os.path.abspath(__file__)]
+        subprocess.Popen(args, cwd=os.path.dirname(args[-1]), creationflags=0x00000008)
+        self.win_close()
+
+    def wipe(self):
+        """Remove traces: download history, play history, sign-ins, browser data, caches."""
+        import shutil
+        self._history = []
+        save_json(HISTORY_FILE, [])
+        try:
+            d = M._lib(); d["history"] = []; M._lib_save(d)
+        except Exception:  # noqa: BLE001
+            pass
+        for p in (os.path.join(DATA_DIR, "cookies.txt"),):
+            try:
+                os.remove(p)
+            except OSError:
+                pass
+        for sub in ("browser", "browser-ui"):
+            shutil.rmtree(os.path.join(DATA_DIR, sub), ignore_errors=True)
+        shutil.rmtree(streamproxy.CACHE_DIR, ignore_errors=True)
+        self._feed_cache.clear()
+        M._cache.clear()
+        if self._settings.get("cookies") == "app":
+            self.set_settings({"cookies": "none"})
+        return True
+
+    def _guard_main_window(self):
+        """The main window holds the app's controls: never let it load an outside page."""
+        if getattr(self, "_guarded", False):
+            return
+        self._guarded = True
+        base = self._ui_base()
+
+        def attach():
+            core = self._window.native.webview.CoreWebView2
+
+            def nav(sender, e):
+                uri = e.Uri or ""
+                if uri.startswith(base) or uri.startswith(("about:", "data:")):
+                    return
+                e.Cancel = True
+                if uri.startswith(("http://", "https://")):
+                    threading.Thread(target=lambda: self.open_browser(uri), daemon=True).start()
+
+            def new_win(sender, e):
+                e.Handled = True
+                uri = e.Uri or ""
+                if uri.startswith(("http://", "https://")):
+                    threading.Thread(target=lambda: self.open_browser(uri), daemon=True).start()
+            core.NavigationStarting += nav
+            core.NewWindowRequested += new_win
+            core.Settings.AreDevToolsEnabled = not FROZEN
+            core.Settings.IsPasswordAutosaveEnabled = False
+            core.Settings.IsGeneralAutofillEnabled = False
+        try:
+            self._on_ui(attach)
+        except Exception:  # noqa: BLE001
+            self._guarded = False
 
     def tor_new_identity(self):
         return T.new_identity()
@@ -360,9 +426,13 @@ class Api:
 
     # ---------------------------------------------------------------- updates
     def update_check(self):
+        U.PROXY = self._proxy()
+        if U.PROXY == self.DEAD:
+            return {"ok": False, "error": "Tor is still connecting", "current": __version__}
         return U.check()
 
     def update_install(self):
+        U.PROXY = self._proxy()
         return U.start_install()
 
     def update_state(self):
@@ -509,9 +579,28 @@ class Api:
         self._cookie_state[br] = (False, time.time())
         return True
 
+    DEAD = "socks5h://127.0.0.1:9"   # nothing listens here: requests fail instead of leaking
+
+    def _killswitch(self):
+        return bool(self._settings.get("tor")) and self._settings.get("tor_killswitch", True) and not T.proxy_url()
+
     def _proxy(self):
-        """Tor when it is on, else the user's own proxy, else direct."""
-        return T.proxy_url() or (self._settings.get("proxy") or None)
+        """Tor when it is on, the kill switch while Tor is still connecting, else the user's proxy, else direct."""
+        if T.proxy_url():
+            return T.proxy_url()
+        if self._killswitch():
+            return self.DEAD
+        return self._settings.get("proxy") or None
+
+    def _net_guard(self):
+        """Point every network path (stream server, YouTube Music, lyrics) at Tor / the kill switch."""
+        if T.proxy_url():
+            streamproxy.SOCKS = ("127.0.0.1", T.state["port"])
+        elif self._killswitch():
+            streamproxy.SOCKS = ("127.0.0.1", 9)
+        else:
+            streamproxy.SOCKS = None
+        M.set_proxy(None if self._proxy() is None else self._proxy())
 
     def _blocked(self, url, extractor=""):
         return bool(self._settings.get("block_adult")) and E.is_adult(url, extractor)
@@ -939,6 +1028,8 @@ class Api:
         if job.title == job.payload["url"]:
             job.title = info.get("title") or job.title
         job.uploader = job.uploader or info.get("channel") or info.get("uploader") or ""
+        job.meta = {"title": info.get("track") or info.get("title") or "", "duration": info.get("duration"),
+                    "artist": info.get("artist") or (info.get("artists") or [None])[0] or info.get("channel") or info.get("uploader") or ""}
         return (req[0].get("filepath") if req else None) or info.get("filepath") or ""
 
     def _run_job(self, job):
@@ -979,12 +1070,47 @@ class Api:
             except Exception as e:  # noqa: BLE001
                 job.status, job.stage = ("cancelled", "") if job.cancel.is_set() else ("error", "")
                 job.error = E.clean(e)[:500]
+            if job.status == "done" and job.kind == "audio" and s.get("save_lyrics", True) and job.filepath:
+                job.status, job.stage = "processing", "Adding lyrics"
+                try:
+                    self._save_lyrics(job)
+                except Exception:  # noqa: BLE001
+                    pass
+                job.status, job.stage = "done", ""
             if job.status == "done":
                 self._history.insert(0, job.to_dict() | {"payload": job.payload, "finished": time.time()})
                 del self._history[500:]
                 save_json(HISTORY_FILE, self._history)
 
     # ------------------------------------------------------------------ feed
+    def suggest(self, q, source="youtube"):
+        """Autocomplete while typing (YouTube / YouTube Music / SoundCloud search boxes)."""
+        q = (q or "").strip()
+        if not q or len(q) > 120:
+            return []
+        key = ("sug", source, q.lower())
+        hit = self._feed_cache.get(key)
+        if hit:
+            return hit[1]
+        out = []
+        if source == "music":
+            try:
+                out = [x for x in M.yt().get_search_suggestions(q) if isinstance(x, str)]
+            except Exception:  # noqa: BLE001
+                out = []
+        if not out:
+            try:
+                from urllib.parse import quote_plus as qp
+                ds = "" if source == "soundcloud" else "&ds=yt"
+                _, txt, _ = E.http_get(f"https://suggestqueries.google.com/complete/search?client=firefox{ds}&q={qp(q)}",
+                                       proxy=self._proxy(), timeout=8)
+                out = json.loads(txt)[1]
+            except Exception:  # noqa: BLE001
+                out = []
+        out = [x for x in out if not self._blocked("https://" + x.replace(" ", ""))][:8]
+        self._feed_cache[key] = (time.time(), out)
+        return out
+
     def suggestions(self):
         seen, chips = set(), []
         for h in self._history:
@@ -1067,14 +1193,49 @@ class Api:
     def music_for_you(self):
         return self._safe(M.for_you)
 
+    def _yt_tracks(self, target, count=20):
+        """Songs via yt-dlp (works through Tor with your login, when YouTube Music sends back nothing)."""
+        with yt_dlp.YoutubeDL(self._opts(extract_flat=True, playlistend=count, socket_timeout=25)) as ydl:
+            info = ydl.extract_info(target, download=False)
+        out = []
+        for e in (info or {}).get("entries") or []:
+            vid = e.get("id")
+            if not vid or len(vid) != 11:
+                continue
+            title = re.sub(r"\s*[\(\[][^)\]]*(official|video|audio|lyric|visualizer)[^)\]]*[\)\]]", "", e.get("title") or "", flags=re.I)
+            artist = re.sub(r"(VEVO|WORLDWIDE| - Topic)$", "", e.get("channel") or e.get("uploader") or "").strip()
+            if " - " in title:
+                a, t = title.split(" - ", 1)
+                if len(a) < 40:
+                    artist, title = a.strip(), t.strip()
+            out.append({"type": "track", "id": vid, "title": title.strip() or vid, "artist": artist, "album": "",
+                        "duration": e.get("duration"), "thumb": f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg", "explicit": False})
+        return out
+
     def music_search(self, q, kind=None):
-        return self._safe(M.search, q, kind)
+        r = self._safe(M.search, q, kind)
+        if T.proxy_url() and (not r["ok"] or not r["data"].get("songs")):
+            try:
+                songs = self._yt_tracks(f"ytsearch20:{q} song")
+                if songs:
+                    return {"ok": True, "data": {"top": songs[0], "songs": songs, "videos": [], "albums": [], "artists": [], "playlists": []}}
+            except Exception:  # noqa: BLE001
+                pass
+        return r
 
     def music_collection(self, kind, cid):
         return self._safe(M.collection, kind, cid)
 
     def music_next(self, video_id):
-        return self._safe(M.up_next, video_id)
+        r = self._safe(M.up_next, video_id)
+        if T.proxy_url() and (not r["ok"] or len(r["data"].get("tracks") or []) < 2):
+            try:   # YouTube's own "Mix" playlist for this song
+                tracks = self._yt_tracks(f"https://www.youtube.com/watch?v={video_id}&list=RD{video_id}", 30)
+                if tracks:
+                    return {"ok": True, "data": {"tracks": tracks, "lyrics": None}}
+            except Exception:  # noqa: BLE001
+                pass
+        return r
 
     def music_lyrics(self, browse_id):
         return self._safe(M.lyrics, browse_id)
@@ -1141,12 +1302,64 @@ class Api:
                 return False
         if not fmts:
             return None
+        # YouTube refuses a freshly issued link for ~1-2 s, so probe in rounds instead of once
+        ok = [False] * len(fmts)
         with cf.ThreadPoolExecutor(min(6, len(fmts))) as ex:
-            ok = list(ex.map(probe, fmts))
+            for rnd in range(6):
+                todo = [i for i, g in enumerate(ok) if not g]
+                for i, good in zip(todo, ex.map(probe, [fmts[i] for i in todo])):
+                    ok[i] = good
+                if ok[0] or (rnd >= 3 and any(ok)):
+                    break
+                time.sleep(0.8)
         return next((f for f, good in zip(fmts, ok) if good), None)
 
     def spotify(self, url):
         return self._safe(M.spotify, url)
+
+    def _save_lyrics(self, job):
+        """Find lyrics for a downloaded song, embed them in the file's tags and write a synced .lrc beside it."""
+        meta = getattr(job, "meta", None) or {}
+        title = meta.get("title") or job.title
+        artist = meta.get("artist") or job.uploader or ""
+        if " - " in title and not meta.get("title"):
+            artist, title = [x.strip() for x in title.split(" - ", 1)]
+        ly = M.full_lyrics(title, artist, meta.get("duration"))
+        synced, text = ly.get("synced") or [], ly.get("text") or ""
+        if not synced and not text:
+            return False
+        if not text:
+            text = "\n".join(x["l"] for x in synced)
+        path = job.filepath
+        if synced:
+            lrc = [f"[ti:{title}]", f"[ar:{artist}]", "[by:Downloader]"]
+            for x in synced:
+                m, sec = divmod(x["t"], 60)
+                lrc.append(f"[{int(m):02d}:{sec:05.2f}]{x['l']}")
+            with open(os.path.splitext(path)[0] + ".lrc", "w", encoding="utf-8") as f:
+                f.write("\n".join(lrc) + "\n")
+        ext = os.path.splitext(path)[1].lower()
+        try:
+            if ext == ".mp3":
+                from mutagen.id3 import ID3, USLT
+                tags = ID3(path)
+                tags.delall("USLT")
+                tags.add(USLT(encoding=3, lang="eng", desc="", text=text))
+                tags.save(path)
+            elif ext in (".m4a", ".mp4", ".m4b"):
+                from mutagen.mp4 import MP4
+                f = MP4(path)
+                f["\xa9lyr"] = [text]
+                f.save()
+            elif ext in (".flac", ".ogg", ".opus"):
+                import mutagen
+                f = mutagen.File(path)
+                f["LYRICS"] = [text]
+                f.save()
+        except Exception:  # noqa: BLE001
+            pass
+        job.label = (job.label + " · lyrics").strip(" ·")
+        return True
 
     # ------------------------------------------------------------- local media
     def play_local(self, path):
@@ -1241,7 +1454,9 @@ class Api:
 
     def _reset_embedded(self):
         """Proxy / Tor changed: the page engine has to restart with the new network settings."""
-        import browser
+        browser = sys.modules.get("browser")      # not loaded yet = nothing to reset (and never import it off the UI thread)
+        if browser is None or not self._window or not getattr(self._window, "native", None):
+            return
         for b in [x for x in browser.BrowserWindow.instances if getattr(x, "embedded", False)]:
             def kill(b=b):
                 for t in b.tabs:
@@ -1310,6 +1525,15 @@ class Api:
 
 
 def main():
+    settings = DEFAULTS | load_json(SETTINGS_FILE, {})
+    if settings.get("tor"):
+        # pictures in the main window go through Tor too (nothing loads until Tor is connected)
+        extra = (f" --proxy-server=socks5://127.0.0.1:{T.FIXED_PORT}"
+                 " --force-webrtc-ip-handling-policy=disable_non_proxied_udp"
+                 " --webrtc-ip-handling-policy=disable_non_proxied_udp"
+                 " --host-resolver-rules=\"MAP * ~NOTFOUND , EXCLUDE 127.0.0.1\"")
+        os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = (os.environ.get("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "") + extra).strip()
+        Api._ui_tor = True
     try:  # own taskbar identity, so Windows shows the Downloader icon instead of Python's
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("ZaminNaqvi.Downloader")
     except Exception:  # noqa: BLE001
@@ -1328,9 +1552,14 @@ def main():
         background_color="#1C1C1E" if dark else "#F2F2F4", text_select=False,
     )
     api._window = window
+    api._net_guard()
     window.events.shown += api._style_window
-    if api._settings.get("tor"):
-        threading.Thread(target=lambda: api.tor_set(True), daemon=True).start()
+    window.events.loaded += api._guard_main_window
+    if api._settings.get("tor"):            # start Tor once the window exists
+        def tor_later():
+            br = api._settings.get("tor_bridges") or None
+            T.start(br if br in ("obfs4", "snowflake", "meek") else None, on_ready=api._tor_ready)
+        window.events.shown += lambda: threading.Thread(target=tor_later, daemon=True).start()
     webview.start(http_server=True, private_mode=False, storage_path=os.path.join(DATA_DIR, "webview"),
                   icon=os.path.join(BASE_DIR, "assets", "icon.ico"))
 
