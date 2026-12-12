@@ -94,7 +94,7 @@ async function playCurrent() {
       navigator.mediaSession.metadata = new MediaMetadata({ title: t.title, artist: t.artist || "", artwork: t.thumb ? [{ src: t.thumb, sizes: "512x512" }] : [] });
     }
     if (t.id && !NP.lyricsId) api().music_next(t.id).then((r) => { if (r.ok && NP.cur === t) { NP.lyricsId = r.data.lyrics; if (NP.panel === "lyrics") renderPanel(); } });
-    if (NP.radio && NP.idx >= NP.queue.length - 2 && t.id) extendRadio(t.id);
+    if (NP.idx >= NP.queue.length - 2 && t.id) extendRadio(t.id);   // never run out of songs
     const nx = NP.queue[NP.idx + 1];
     if (nx && nx.id) api().music_prefetch(nx.id);   // next song starts instantly
     NP.fails = 0;
@@ -309,7 +309,15 @@ function npNext(auto) {
     NP.idx = i;
   } else if (NP.idx < NP.queue.length - 1) NP.idx++;
   else if (NP.repeat === "all") NP.idx = 0;
-  else { if (auto) { syncPlayBtn(); return; } return; }
+  else {
+    // end of the list: keep the music going with songs like the last one (radio)
+    const last = NP.queue[NP.idx];
+    if (last && last.id) {
+      const n = NP.queue.length;
+      extendRadio(last.id).then(() => { if (NP.queue.length > n && NP.queue[NP.idx] === last) { NP.idx++; playCurrent(); } else syncPlayBtn(); });
+    } else syncPlayBtn();
+    return;
+  }
   playCurrent();
 }
 function npPrev() {
@@ -327,7 +335,11 @@ function setupNowbar() {
   a.addEventListener("pause", syncPlayBtn);
   a.addEventListener("playing", syncPlayBtn);
   a.addEventListener("waiting", () => { $("#nbPlay").innerHTML = icon("loader-circle", "spin"); $("#nbPlay").classList.add("load"); });
-  a.addEventListener("ended", () => npNext(true));
+  a.addEventListener("ended", () => { NP.endedAt = NP.cur; npNext(true); });
+  a.addEventListener("pause", () => {
+    const d = npDur();
+    if (NP.cur && d && npTime() >= d - 1.2 && NP.endedAt !== NP.cur && !NP.audio.ended) { NP.endedAt = NP.cur; npNext(true); }
+  });
   a.addEventListener("timeupdate", () => {
     syncLyrics(false);
     syncNPTime();
